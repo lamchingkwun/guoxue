@@ -4,9 +4,9 @@
 
 ## 说明
 
-- 卡牌 `id` 与中文名与 `scripts/_tarot_common.py` 完全一致（自动一致性测试会据此逐张核对）。
+- 卡牌 `id` 与中文名与 历法规则 完全一致（自动一致性测试会据此逐张核对）。
 - 关键词融合 **Waite 原始断语**（正/逆）与现代通行义；凡与现代用法分歧处标 `Waite 原义：…`。
-- `象征图像要点` 列取 RWS/Pamela Colman Smith 牌面标准图像 + 该牌占星/元素与希伯来字母对应（对应数据取自 `scripts/_correspondences.py`，黄金黎明体系）。
+- `象征图像要点` 列取 RWS/Pamela Colman Smith 牌面标准图像 + 该牌占星/元素与希伯来字母对应（对应数据取自 历法规则，黄金黎明体系）。
 - `⚠` 为古今/流派差异或待核实标记；力量↔正义 8/11 编号争议详见 `schools.md`。
 
 ## 22 张速查表
@@ -80,6 +80,6 @@
 1. A. E. Waite,《The Pictorial Key to the Tarot》(1911) 占卜断语（KEY 版 PDF，正/逆全 78 张一手来源）— https://steve-p.org/cards/Rider-Waite-Smith%20divinatory%20meanings.pdf
 2. David Cunliffe — Keywords for the Rider-Waite-Smith Tarot Deck — https://www.davidcunliffe.com/keywords-for-the-rider-waite-smith-tarot-deck/
 3. Wikipedia — Major Arcana — https://en.wikipedia.org/wiki/Major_Arcana
-4. 占星/希伯来字母对应取自本技能 `scripts/_correspondences.py`（黄金黎明体系）；完整对应见 `references/correspondences/golden-dawn.md`
+4. 占星/希伯来字母对应取自本体系 历法规则（黄金黎明体系）；完整对应见 `references/correspondences/golden-dawn.md`
 5. ⚠ 供交叉核对：Setnakh — 22 Major Arcana Complete Guide — https://setnakh.com/blogs/news/22-major-arcana-cards-complete-guide-to-upright-and-reversed-tarot-meanings
 6. ⚠ 供交叉核对：Astrala — Major Arcana Tarot Card Meanings and Keywords — https://astrala.com/tarot/major-arcana/

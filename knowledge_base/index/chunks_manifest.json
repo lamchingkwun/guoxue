@@ -1,10 +1,10 @@
 {
   "counts": {
-    "bazi_classics": 178,
-    "huangli_folklore": 174,
-    "astrology_tarot": 368
+    "bazi_classics": 176,
+    "huangli_folklore": 162,
+    "astrology_tarot": 327
   },
-  "total_chunks": 720,
+  "total_chunks": 665,
   "sample_ids": [
     "BZ-CLTX-001",
     "BZ-CLTX-002",

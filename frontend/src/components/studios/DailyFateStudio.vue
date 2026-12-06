@@ -12,8 +12,11 @@ const { sessionSummary, mockDb, appProfiles, solarTerm, moods } = storeToRefs(st
 const selectedDate = ref(new Date().toISOString().slice(0, 10));
 const activeSystemTab = ref('bazi'); // 'bazi' | 'astro' | 'almanac' | 'weekly'
 const loading = ref(false);
+const switchingDate = ref(false);
 const daily = ref(null);
 const weekly = ref(null);
+const dailyCache = new Map();
+let fetchSeq = 0;
 const displayedScore = ref(0);
 let scoreAnimFrame = null;
 const showScoreDetail = ref(false);
@@ -80,13 +83,55 @@ const weeklyChartPts = computed(() => {
   return { points: pts, path, area };
 });
 
-async function loadDaily(dateStr = selectedDate.value) {
-  loading.value = true;
+function currentProfileCacheKey() {
+  const p = sessionSummary.value?.bazi_summary?.pillars;
+  return p ? `${p.year}-${p.month}-${p.day}-${p.time || 'u'}` : 'demo';
+}
+
+function prefetchRibbonDays(ribbonList) {
+  const pKey = currentProfileCacheKey();
+  const pendingDates = (ribbonList || [])
+    .map((item) => item.date)
+    .filter((dStr) => dStr && !dailyCache.has(`${pKey}:${dStr}`));
+  if (!pendingDates.length) return;
+  // Stagger quietly in background so switching any day in the 7-day ribbon is 0ms instant
+  Promise.allSettled(
+    pendingDates.map(async (dStr) => {
+      const data = await store.fetchDailyDirect(dStr);
+      if (data && currentProfileCacheKey() === pKey) {
+        dailyCache.set(`${pKey}:${dStr}`, data);
+      }
+    }),
+  );
+}
+
+async function loadDaily(dateStr = selectedDate.value, forceRefresh = false) {
   selectedDate.value = dateStr;
-  try {
-    daily.value = await store.fetchDailyDirect(dateStr);
-  } finally {
+  const pKey = currentProfileCacheKey();
+  const cKey = `${pKey}:${dateStr}`;
+  if (!forceRefresh && dailyCache.has(cKey)) {
+    daily.value = dailyCache.get(cKey);
+    switchingDate.value = false;
     loading.value = false;
+    return;
+  }
+
+  const seq = ++fetchSeq;
+  if (daily.value) switchingDate.value = true;
+  else loading.value = true;
+  try {
+    const data = await store.fetchDailyDirect(dateStr);
+    if (seq !== fetchSeq) return;
+    daily.value = data;
+    dailyCache.set(cKey, data);
+    if (data?.ribbon?.length) {
+      prefetchRibbonDays(data.ribbon);
+    }
+  } finally {
+    if (seq === fetchSeq) {
+      loading.value = false;
+      switchingDate.value = false;
+    }
   }
 }
 
@@ -109,8 +154,9 @@ async function selectRibbonDate(dStr) {
 
 async function onSwitchAppProfile(profileId) {
   showProfileMenu.value = false;
+  dailyCache.clear();
   await store.activateAppProfile(profileId);
-  await loadDaily(selectedDate.value);
+  await loadDaily(selectedDate.value, true);
   if (activeSystemTab.value === 'weekly') {
     await loadWeekly();
   }
@@ -118,8 +164,9 @@ async function onSwitchAppProfile(profileId) {
 
 async function onSwitchProfile(profileId = null, useDemo = false) {
   showProfileMenu.value = false;
+  dailyCache.clear();
   await store.activateProfile(profileId, useDemo);
-  await loadDaily(selectedDate.value);
+  await loadDaily(selectedDate.value, true);
   if (activeSystemTab.value === 'weekly') {
     await loadWeekly();
   }
@@ -213,7 +260,8 @@ watch(
 watch(
   () => sessionSummary.value?.bazi_summary?.pillars?.day,
   () => {
-    loadDaily(selectedDate.value);
+    dailyCache.clear();
+    loadDaily(selectedDate.value, true);
   },
 );
 
@@ -483,7 +531,7 @@ onMounted(() => {
               class="spline-node"
               @click="selectRibbonDate(pt.date)"
             >
-              <circle :cx="pt.x" :cy="pt.y" r="5" fill="#ffffff" stroke="#144944" stroke-width="2.2" />
+              <circle :cx="pt.x" :cy="pt.y" r="5" fill="var(--bg-surface)" stroke="var(--jade-700)" stroke-width="2.2" />
               <text :x="pt.x" :y="pt.y - 11" text-anchor="middle" class="sp-score">{{ pt.score }}</text>
               <text :x="pt.x" :y="144" text-anchor="middle" class="sp-day">{{ pt.short_md }} {{ pt.day_title }}</text>
             </g>
@@ -508,9 +556,15 @@ onMounted(() => {
         </div>
       </section>
 
+      <!-- Subtle top shimmer indicator when fetching an uncached date -->
+      <div class="switch-progress-track" :class="{ active: switchingDate }" aria-hidden="true">
+        <div class="switch-progress-bar" />
+      </div>
+
       <!-- VIEW B: Bazi Daily Fortune Hero -->
-      <template v-else-if="daily && activeSystemTab === 'bazi'">
-        <section class="hero-panel">
+      <Transition name="day-fade" mode="out-in">
+      <div v-if="daily && activeSystemTab === 'bazi'" :key="'bazi-' + daily.date" class="day-view-wrap">
+        <section class="hero-panel" :class="{ 'is-switching': switchingDate }">
           <div class="hero-head-row">
             <span class="hero-kicker">今日运势 · {{ daily.date }} {{ daily.weekday }}</span>
             <button type="button" class="factor-toggle" @click="showScoreDetail = !showScoreDetail">
@@ -532,7 +586,7 @@ onMounted(() => {
                   stroke-dasharray="3 5"
                   class="orbit-ring"
                 />
-                <circle cx="60" cy="60" r="44" fill="none" stroke="#ebe5d8" stroke-width="8" />
+                <circle cx="60" cy="60" r="44" fill="none" stroke="var(--border-hairline)" stroke-width="8" />
                 <circle
                   cx="60"
                   cy="60"
@@ -641,10 +695,10 @@ onMounted(() => {
             <span class="lk-tip">适合安排关键会议或签约</span>
           </div>
         </div>
-      </template>
+      </div>
 
       <!-- VIEW C: Astrology Daily Sky & Transits -->
-      <section v-else-if="daily && activeSystemTab === 'astro'" class="hero-panel">
+      <section v-else-if="daily && activeSystemTab === 'astro'" :key="'astro-' + daily.date" class="hero-panel" :class="{ 'is-switching': switchingDate }">
         <div class="astro-sky-head">
           <div>
             <span class="hero-kicker">今日占星天象 · {{ daily.date }}</span>
@@ -689,7 +743,7 @@ onMounted(() => {
       </section>
 
       <!-- VIEW D: Almanac Brief Snapshot -->
-      <section v-else-if="daily && activeSystemTab === 'almanac'" class="hero-panel">
+      <section v-else-if="daily && activeSystemTab === 'almanac'" :key="'almanac-' + daily.date" class="hero-panel" :class="{ 'is-switching': switchingDate }">
         <div class="hero-head-row">
           <span class="hero-kicker">传统老黄历速览 · {{ daily.date }}</span>
           <button type="button" class="btn-outline sm" @click="emit('open-almanac')">进入完整黄历择日台 →</button>
@@ -723,6 +777,7 @@ onMounted(() => {
           彭祖百忌：{{ daily.almanac_brief.pengzu.gan }} · {{ daily.almanac_brief.pengzu.zhi }}
         </div>
       </section>
+      </Transition>
     </div>
 
     <ShareCardModal :open="showShare" :card-data="shareData" @close="showShare = false" />
@@ -916,8 +971,8 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid rgba(20, 73, 68, 0.18);
-  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
   color: var(--jade-900);
   border-radius: 999px;
   padding: 2px 9px;
@@ -926,7 +981,7 @@ onMounted(() => {
 }
 
 .switch-btn:hover {
-  background: #fff;
+  background: var(--bg-subtle);
   border-color: var(--jade-700);
 }
 
@@ -1007,8 +1062,8 @@ onMounted(() => {
 }
 
 .vp-col {
-  background: rgba(255, 255, 255, 0.84);
-  border: 1px solid rgba(212, 208, 195, 0.65);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
   border-radius: 12px;
   padding: 7px 4px;
   display: flex;
@@ -1052,7 +1107,8 @@ onMounted(() => {
 .saved-tip {
   font-size: 11.5px;
   color: var(--jade-700);
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
   padding: 1px 8px;
   border-radius: 999px;
 }
@@ -1064,8 +1120,8 @@ onMounted(() => {
 }
 
 .mood-btn {
-  border: 1px solid rgba(212, 208, 195, 0.7);
-  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
   border-radius: 11px;
   padding: 7px 6px;
   display: flex;
@@ -1079,14 +1135,14 @@ onMounted(() => {
 }
 
 .mood-btn:hover {
-  background: #fff;
+  background: var(--bg-subtle);
   color: var(--ink-900);
 }
 
 .mood-btn.active {
-  background: #fff;
+  background: var(--jade-50);
   border-color: var(--jade-700);
-  color: var(--jade-900);
+  color: var(--jade-950);
   font-weight: 600;
   transform: translateY(-1px);
 }
@@ -1099,8 +1155,8 @@ onMounted(() => {
 .mood-input {
   flex: 1;
   min-width: 0;
-  border: 1px solid rgba(212, 208, 195, 0.85);
-  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
   border-radius: 10px;
   padding: 7px 11px;
   font-size: 12.5px;
@@ -1125,7 +1181,7 @@ onMounted(() => {
 }
 
 .mood-history {
-  border-top: 1px solid rgba(212, 208, 195, 0.6);
+  border-top: 1px solid var(--border-hairline);
   padding-top: 8px;
   display: flex;
   flex-direction: column;
@@ -1143,7 +1199,8 @@ onMounted(() => {
   gap: 6px;
   font-size: 12px;
   color: var(--ink-700);
-  background: rgba(255, 255, 255, 0.72);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
   padding: 5px 8px;
   border-radius: 8px;
 }
@@ -1307,7 +1364,7 @@ onMounted(() => {
 }
 
 .arch-pill.soft {
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   color: var(--ink-700);
   font-weight: 500;
@@ -1884,6 +1941,56 @@ onMounted(() => {
   background: linear-gradient(90deg, #eeece5 25%, #f7f5ef 50%, #eeece5 75%);
   background-size: 200% 100%;
   animation: shimmer-slide 1.5s infinite linear;
+}
+
+.switch-progress-track {
+  height: 2px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  margin: -8px 0 -10px;
+}
+
+.switch-progress-track.active {
+  opacity: 1;
+  background: var(--border-hairline);
+}
+
+.switch-progress-bar {
+  height: 100%;
+  width: 45%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--jade-700), transparent);
+  animation: shimmer-slide 1s infinite linear;
+  background-size: 200% 100%;
+}
+
+.day-view-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hero-panel.is-switching {
+  opacity: 0.72;
+  transition: opacity 0.15s ease;
+}
+
+.day-fade-enter-active,
+.day-fade-leave-active {
+  transition: opacity 0.18s var(--ease-spring), transform 0.2s var(--ease-spring);
+}
+
+.day-fade-enter-from {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.day-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 
 @media (max-width: 820px) {

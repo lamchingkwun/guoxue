@@ -233,7 +233,7 @@ function openShare() {
           <div class="syn-hero-grid">
             <div class="syn-gauge-wrap">
               <svg viewBox="0 0 112 112" width="112" height="112">
-                <circle cx="56" cy="56" r="42" fill="none" stroke="#e8e2dd" stroke-width="8" />
+                <circle cx="56" cy="56" r="42" fill="none" stroke="var(--border-hairline)" stroke-width="8" />
                 <circle
                   cx="56"
                   cy="56"
@@ -590,7 +590,7 @@ function openShare() {
 .dim-track {
   height: 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--bg-subtle);
   overflow: hidden;
 }
 

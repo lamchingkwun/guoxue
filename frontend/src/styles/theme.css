@@ -4,6 +4,24 @@
   --bg-surface: #ffffff;
   --bg-subtle: #f5f3ec;
   --bg-hover: #eae7dd;
+  --topbar-bg: rgba(247, 246, 242, 0.88);
+
+  /* Traditional Mineral Pigment Wu Xing Tokens (Light) */
+  --wx-wood-fg: #1f7a5a;
+  --wx-wood-bg: #e8f5ef;
+  --wx-wood-border: #bfe0d2;
+  --wx-fire-fg: #c44933;
+  --wx-fire-bg: #fdede8;
+  --wx-fire-border: #f2c4b9;
+  --wx-earth-fg: #a87628;
+  --wx-earth-bg: #faf2e1;
+  --wx-earth-border: #e8d4a7;
+  --wx-metal-fg: #786b59;
+  --wx-metal-bg: #f2efe9;
+  --wx-metal-border: #d8d0c3;
+  --wx-water-fg: #24628f;
+  --wx-water-bg: #e7f2fa;
+  --wx-water-border: #bad6eb;
 
   --border-hairline: #e6e3da;
   --border-strong: #d4d0c3;
@@ -38,7 +56,7 @@
   /* Motion curves */
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Compatibility tokens for TarotDrawStage.vue */
+  /* Compatibility tokens */
   --bg: #f7f6f2;
   --surface: #ffffff;
   --surface-2: #f1efe8;
@@ -55,6 +73,182 @@
 
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   --font-serif: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+}
+
+/* ==========================================================================
+   玄夜墨玉 · Neo-Chinese Ink-Night Dark Mode
+   ========================================================================== */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #101514;
+  --bg-sidebar: #0c100f;
+  --bg-surface: #171f1d;
+  --bg-subtle: #1e2826;
+  --bg-hover: #263330;
+  --topbar-bg: rgba(16, 21, 20, 0.9);
+
+  /* Luminous Mineral Pigment Wu Xing Tokens (Dark) */
+  --wx-wood-fg: #6cd4a8;
+  --wx-wood-bg: #152d25;
+  --wx-wood-border: #255243;
+  --wx-fire-fg: #f08e7c;
+  --wx-fire-bg: #321d1a;
+  --wx-fire-border: #5a322c;
+  --wx-earth-fg: #e6ba6b;
+  --wx-earth-bg: #2e2516;
+  --wx-earth-border: #524227;
+  --wx-metal-fg: #cfc5b4;
+  --wx-metal-bg: #262420;
+  --wx-metal-border: #444038;
+  --wx-water-fg: #77bae8;
+  --wx-water-bg: #162634;
+  --wx-water-border: #28465e;
+
+  --border-hairline: #283532;
+  --border-strong: #394b47;
+
+  --jade-950: #e7f3f0;
+  --jade-900: #28867c;
+  --jade-700: #3bb0a4;
+  --jade-600: #4cc4b8;
+  --jade-100: #193733;
+  --jade-50: #142b28;
+
+  --ink-900: #eceae2;
+  --ink-700: #c3c8c2;
+  --ink-500: #8e9892;
+  --ink-400: #6b7670;
+
+  --amber-700: #e2b462;
+  --amber-100: #2d2416;
+  --red-700: #eb817a;
+  --red-100: #341d1c;
+
+  --tint-bazi-bg: linear-gradient(145deg, #211d17 0%, #1c1914 100%);
+  --tint-bazi-border: #3a3225;
+  --tint-astro-bg: linear-gradient(145deg, #161f26 0%, #131b22 100%);
+  --tint-astro-border: #273a47;
+  --tint-almanac-bg: linear-gradient(145deg, #142220 0%, #111d1b 100%);
+  --tint-almanac-border: #24403b;
+  --tint-synastry-bg: linear-gradient(145deg, #221a1e 0%, #1d171c 100%);
+  --tint-synastry-border: #3b2c35;
+
+  --bg: #101514;
+  --surface: #171f1d;
+  --surface-2: #0c100f;
+  --text: #eceae2;
+  --muted: #8e9892;
+  --accent: #3bb0a4;
+  --accent-soft: #193733;
+
+  --shadow-float: 0 8px 28px rgba(0, 0, 0, 0.36);
+  --shadow-modal: 0 20px 56px rgba(0, 0, 0, 0.56);
+}
+
+/* Harmonize literal light gradients across studios in Dark Mode */
+html[data-theme="dark"] .mag-hero,
+html[data-theme="dark"] .empty-hero,
+html[data-theme="dark"] .prof-card.primary,
+html[data-theme="dark"] .zw-center,
+html[data-theme="dark"] .rc-card.natal {
+  background: linear-gradient(155deg, #182321 0%, #141c1a 100%) !important;
+  border-color: #2b3f3b !important;
+}
+
+html[data-theme="dark"] .rc-card.almanac {
+  background: linear-gradient(145deg, #211d16 0%, #1a1712 100%) !important;
+  border-color: #3a3122 !important;
+}
+
+html[data-theme="dark"] .rc-card.tarot {
+  background: linear-gradient(145deg, #1d1924 0%, #17141d 100%) !important;
+  border-color: #332c40 !important;
+}
+
+html[data-theme="dark"] .tri-card,
+html[data-theme="dark"] .yj-chip,
+html[data-theme="dark"] .rc-tcard,
+html[data-theme="dark"] .oc-theme,
+html[data-theme="dark"] .ch-lead {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-color: var(--border-hairline) !important;
+}
+
+html[data-theme="dark"] .solar-term-banner.season-spring,
+html[data-theme="dark"] .solar-term-banner.season-summer,
+html[data-theme="dark"] .solar-term-banner.season-autumn,
+html[data-theme="dark"] .solar-term-banner.season-winter {
+  background: linear-gradient(110deg, #162422 0%, #171f1e 100%) !important;
+  border-color: #283d39 !important;
+}
+
+html[data-theme="dark"] .zw-cell.sanfang {
+  background: #172b28 !important;
+  border-color: #2d554e !important;
+}
+
+html[data-theme="dark"] .zw-cell.selected {
+  background: #1c3934 !important;
+  border-color: #45b8ac !important;
+}
+
+html[data-theme="dark"] .hm-tile.high {
+  background: #152b27 !important;
+  border-color: #28524a !important;
+}
+
+html[data-theme="dark"] .hm-tile.mid {
+  background: #1a211f !important;
+  border-color: #2b3633 !important;
+}
+
+html[data-theme="dark"] .hm-tile.low {
+  background: #272017 !important;
+  border-color: #463826 !important;
+}
+
+html[data-theme="dark"] .yj-badge.yi {
+  background: #163329 !important;
+  color: #6cd4a8 !important;
+}
+
+html[data-theme="dark"] .yj-badge.ji {
+  background: #361d1c !important;
+  color: #eb817a !important;
+}
+
+html[data-theme="dark"] .astro-wheel circle[fill="#ffffff"] {
+  fill: #151d1b;
+}
+
+html[data-theme="dark"] .astro-wheel circle[fill="#f7f6f2"] {
+  fill: #1e2826;
+}
+
+html[data-theme="dark"] .astro-wheel circle[stroke="#e6e3da"],
+html[data-theme="dark"] .astro-wheel circle[stroke="#ece9e0"],
+html[data-theme="dark"] .astro-wheel circle[stroke="#dedad0"],
+html[data-theme="dark"] .astro-wheel line[stroke="#e2dfd4"] {
+  stroke: #2c3b38;
+}
+
+html[data-theme="dark"] .mobile-bottom-bar {
+  background: rgba(16, 22, 21, 0.94) !important;
+  border-top-color: var(--border-hairline) !important;
+}
+
+html[data-theme="dark"] .sh-lu { background: #163529; color: #7cd4ae; }
+html[data-theme="dark"] .sh-quan { background: #332714; color: #e6ba6b; }
+html[data-theme="dark"] .sh-ke { background: #172a3a; color: #7eb8e8; }
+html[data-theme="dark"] .sh-ji { background: #381d1c; color: #ee8982; }
+
+html[data-theme="dark"] .dsk-circle,
+html[data-theme="dark"] .dsk-bar,
+html[data-theme="dark"] .dsk-box,
+html[data-theme="dark"] .sk-bar,
+html[data-theme="dark"] .sk-card {
+  background: linear-gradient(90deg, #1c2624 25%, #253330 50%, #1c2624 75%) !important;
+  background-size: 200% 100% !important;
 }
 
 * {
@@ -77,10 +271,11 @@ body,
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 ::selection {
-  background: rgba(27, 99, 92, 0.16);
+  background: rgba(59, 176, 164, 0.24);
   color: var(--jade-950);
 }
 
@@ -106,12 +301,12 @@ select:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d5d2c6;
+  background: var(--border-strong);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #b9b5a6;
+  background: var(--ink-400);
 }
 
 ::-webkit-scrollbar-track {
@@ -191,5 +386,6 @@ select:focus-visible {
   #app {
     height: auto !important;
     background: #ffffff !important;
+    color: #1c221f !important;
   }
 }

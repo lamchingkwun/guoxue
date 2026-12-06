@@ -79,8 +79,32 @@ SYSTEM_PREFIX = {
 _HUANGLI_BAZI_OVERLAP = {"diaohou-yongshen.md", "ganzhi-shishen.md"}
 
 
-def _split_long_section(text: str, max_chars: int = 520) -> list[str]:
-    text = text.strip()
+def _normalize_prose_wraps(text: str) -> str:
+    """Join hard-wrapped soft newlines inside Chinese prose paragraphs while preserving tables/lists/quotes."""
+    lines = text.splitlines()
+    out: list[str] = []
+    for ln in lines:
+        s = ln.rstrip()
+        if not s:
+            out.append("")
+            continue
+        is_struct = bool(re.match(r"^\s*(?:[#>*\-+]|\d+[.)、]|\||```)", s))
+        if (
+            out
+            and out[-1]
+            and not is_struct
+            and not re.match(r"^\s*(?:[#>*\-+]|\d+[.)、]|\||```)", out[-1])
+            and not out[-1].endswith(("：", ":", "。", "！", "？", "；", "---"))
+        ):
+            sep = "" if re.search(r"[\u4e00-\u9fff，、（）《》「」]$", out[-1]) else " "
+            out[-1] = out[-1] + sep + s.lstrip()
+        else:
+            out.append(s)
+    return "\n".join(out)
+
+
+def _split_long_section(text: str, max_chars: int = 560) -> list[str]:
+    text = _normalize_prose_wraps(text.strip())
     if len(text) <= max_chars:
         return [text] if text else []
 

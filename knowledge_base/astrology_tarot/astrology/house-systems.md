@@ -1,6 +1,6 @@
-# 分宫制（House Systems）· LLM 速查表
+# 分宫制（House Systems）
 
-> 用途：需要解释分宫制流派、为何同一出生资料在不同分宫制下宫位不同、高纬度/极地为何失效，或说明本技能脚本支持哪些分宫制时打开本文。
+> 用途：需要解释分宫制流派、为何同一出生资料在不同分宫制下宫位不同、高纬度/极地为何失效。
 >
 > - 四轴与出生时刻精度见 `axes-angles.md`；宫位主题见 `houses.md`。
 > - `⚠ 待核实` = 未从来源逐字核对，照原样保留。
@@ -42,15 +42,6 @@
 | 吠陀占星 | 整宫制（Rashi = 宫），见 `schools.md` |
 
 > **无绝对正确制**：资深占星师常按目的并用多制；对同一出生资料，不同分宫制会把行星归入不同宫位，故解读前须先声明所用制。
-
----
-
-## 4. 本技能实现现状（脚本 `natal_chart.py` / `_houses.py`）
-
-- **实现四种分宫制**：`placidus` · `whole_sign` · `equal` · `porphyry`（源码常量 `HOUSE_SYSTEMS = ("placidus", "whole_sign", "equal", "porphyry")`）。**Koch / Regiomontanus / Campanus 未实现**——如用户点名这三者，须说明本技能不支持并建议改用已实现的四种。
-- **极地降级**：极限纬度常量 `POLAR_LIMIT_DEG = 66.0`。当 `|纬度| ≥ 66°` 时 Placidus 宫首无解（黄道度在该地永不升/落），脚本**不抛错，而是自动降级为 Whole Sign**，并在输出的 `system` 字段改标 `whole_sign`、在 `fallback_reason` 字段显式给出降级原因（如 `|latitude| >= 66.0: Placidus breaks down inside the polar circles`）。
-- **告警义务**：发生降级时**必须**把「已从 Placidus 降级为 Whole Sign 及其原因」如实转述给用户，切勿把降级后的宫位当作用户原请求的 Placidus 结果。
-- Whole Sign / Equal 不依赖地平几何，任何纬度都直接可算，无降级。
 
 ---
 

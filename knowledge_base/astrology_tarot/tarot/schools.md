@@ -14,7 +14,7 @@
 | 宫廷四阶 | King–Queen–Knight–Page | Knight–Queen–Prince–Princess | Roi–Reine–Cavalier–Valet（王–后–骑士–侍从）|
 | 元素 | 权=火/剑=风（黄金黎明）| 同 RWS（权=火/剑=风）| 原生无元素，后世附加（存在权=风/剑=火对调派，见 `elements-and-numbers.md`）|
 
-> 本库卡牌结构（`scripts/_tarot_common.py`）采 **RWS**：22 大牌 + 权杖/圣杯/宝剑/星币各 14（Ace–10 + 侍从/骑士/皇后/国王）。检测到 Thoth 牌组时须做名称映射（见 §3）。
+> 本库卡牌结构（历法规则）采 **RWS**：22 大牌 + 权杖/圣杯/宝剑/星币各 14（Ace–10 + 侍从/骑士/皇后/国王）。检测到 Thoth 牌组时须做名称映射（见 §3）。
 
 ## 2. ⚠ 力量(Strength) ↔ 正义(Justice) 的 8/11 编号互换（务必讲清）
 
@@ -33,13 +33,13 @@
 > - **正义牌**在三系永远系 **天秤座 Libra · 希伯来字母 Lamed（ל）**——无论它叫 Justice/La Justice/Adjustment、编号 8 还是 11。
 > - 占星依据：狮子(Leo)在天秤(Libra)之前，Waite 为对齐黄道而把「狮子=力量」提到第 8 位。
 >
-> 脚本 `scripts/_correspondences.py` 据此把**星座作为稳定锚点**（`_NUMBER_DISPUTE`），并列返回三系编号，从不静默择一：
+> ，并列返回三系编号，从不静默择一：
 > `major-08`「编号分歧：马赛=XI 力量、RWS/黄金黎明=VIII 力量、Thoth=XI Lust。狮子座与 Teth 在三系恒定。」
 > `major-11`「编号分歧：马赛=VIII 正义、RWS/黄金黎明=XI 正义、Thoth=VIII Adjustment。天秤座与 Lamed 在三系恒定。」
 
 **记忆要点**：**RWS：力量=8、正义=11**；**马赛与 Thoth：正义=8、力量=11**（但 Thoth 的深层占星/字母属性同 RWS）。
 
-> ⚠ **一处例外须知**：「希伯来字母恒定」在 8/11 这对牌上严格成立，但**跨全体大牌并非绝对**——Crowley 在《Book of Thoth》中另将**皇帝 ↔ 星星**的希伯来字母/生命之树路径对调（「Tzaddi 不是星星」），惟其**星座（皇帝=白羊、星星=水瓶）仍不变**。此例记录在 `scripts/_correspondences.py` 的 `_THOTH_LETTER_SWAP` 与 `references/correspondences/golden-dawn.md`。即：占星锚点最稳定；字母大体稳定，仅 Crowley 动过皇帝/星星一对。
+> ⚠ **一处例外须知**：「希伯来字母恒定」在 8/11 这对牌上严格成立，但**跨全体大牌并非绝对**——Crowley 在《Book of Thoth》中另将**皇帝 ↔ 星星**的希伯来字母/生命之树路径对调（「Tzaddi 不是星星」），惟其**星座（皇帝=白羊、星星=水瓶）仍不变**。此例记录在 历法规则 的 `_THOTH_LETTER_SWAP` 与 `references/correspondences/golden-dawn.md`。即：占星锚点最稳定；字母大体稳定，仅 Crowley 动过皇帝/星星一对。
 
 ## 3. ⚠ Thoth/Crowley 大阿卡纳改名对照表（务必标注）
 
@@ -72,7 +72,7 @@ Crowley 系统性改名，将**被动/道德化/基督教色彩**的旧名换为
 
 > **最易混淆处**：黄金黎明/Thoth 的 **Knight** 对应 RWS 的 **King**（不是 RWS 的 Knight！），Thoth 的 **Prince** 才对应 RWS 的 Knight。命名顺序（King–Queen–Knight–Page vs Knight–Queen–Prince–Princess）不同，切勿按字面同名互换。
 >
-> ⚠ Waite 本人未在牌中明列宫廷次元素；`scripts/_correspondences.py` 就 RWS 国王/骑士 ↔ 黄金黎明 Knight/Prince 的对位并列给出**两种互不相容的学派**（A 按辈分/元素、B 按姿态/图像），不静默择一。16 张「元素中之元素」速查见 `elements-and-numbers.md`。
+> ⚠ Waite 本人未在牌中明列宫廷次元素；历法规则 就 RWS 国王/骑士 ↔ 黄金黎明 Knight/Prince 的对位并列给出**两种互不相容的学派**（A 按辈分/元素、B 按姿态/图像），不静默择一。16 张「元素中之元素」速查见 `elements-and-numbers.md`。
 
 ## 5. Marseille 马赛塔罗的读牌特性
 
@@ -95,5 +95,4 @@ Crowley 系统性改名，将**被动/道德化/基督教色彩**的旧名换为
 8. C. LaVielle — The Strength-Justice Tarot Controversy — https://www.clavielle.com/the-strength-justice-tarot-controversy/
 9. 3AM Tarot — Strength, Justice, and the Number Eight — https://3amtarot.ghost.io/strength-justice-and-numerology/
 10. Tarot Heritage — Turning Points in Tarot History — https://tarot-heritage.com/from-trionfi-to-majorarcana/turning-points-in-tarot-history/
-11. 希伯来字母/占星恒定锚点、宫廷学派、Tzaddi 交换：本技能脚本 `scripts/_correspondences.py` 与 `references/correspondences/golden-dawn.md`
-12. ⚠ 待核实项：Thoth 各大牌希伯来字母/占星逐张对应（Teth/Lamed/Tzaddi 之外）取自通行黄金黎明常识，建议入库前对照 Crowley《Book of Thoth》、Dummett《The Game of Tarot》再核一手。
+11. 希伯来字母/占星恒定锚点、宫廷学派、Tzaddi 交换：本体系取自通行黄金黎明常识，建议入库前对照 Crowley《Book of Thoth》、Dummett《The Game of Tarot》再核一手。

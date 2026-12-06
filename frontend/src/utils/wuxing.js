@@ -10,11 +10,11 @@ export const CHAR_WUXING = {
 };
 
 export const WUXING_PALETTE = {
-  木: { color: '#1f7a5a', bg: '#e8f5ef', border: '#bfe0d2', label: '木' },
-  火: { color: '#c44933', bg: '#fdede8', border: '#f2c4b9', label: '火' },
-  土: { color: '#a87628', bg: '#faf2e1', border: '#e8d4a7', label: '土' },
-  金: { color: '#786b59', bg: '#f2efe9', border: '#d8d0c3', label: '金' },
-  水: { color: '#24628f', bg: '#e7f2fa', border: '#bad6eb', label: '水' },
+  木: { color: 'var(--wx-wood-fg)', bg: 'var(--wx-wood-bg)', border: 'var(--wx-wood-border)', label: '木' },
+  火: { color: 'var(--wx-fire-fg)', bg: 'var(--wx-fire-bg)', border: 'var(--wx-fire-border)', label: '火' },
+  土: { color: 'var(--wx-earth-fg)', bg: 'var(--wx-earth-bg)', border: 'var(--wx-earth-border)', label: '土' },
+  金: { color: 'var(--wx-metal-fg)', bg: 'var(--wx-metal-bg)', border: 'var(--wx-metal-border)', label: '金' },
+  水: { color: 'var(--wx-water-fg)', bg: 'var(--wx-water-bg)', border: 'var(--wx-water-border)', label: '水' },
 };
 
 export function charWuxing(ch) {

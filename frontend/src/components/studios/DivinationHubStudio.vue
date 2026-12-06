@@ -282,7 +282,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
             @pointercancel="cancelHold"
           >
             <svg viewBox="0 0 132 132" width="132" height="132" class="hold-svg">
-              <circle cx="66" cy="66" r="58" fill="none" stroke="#e4e0d5" stroke-width="5" />
+              <circle cx="66" cy="66" r="58" fill="none" stroke="var(--border-hairline)" stroke-width="5" />
               <circle
                 cx="66"
                 cy="66"
@@ -699,7 +699,8 @@ const HOLD_CIRC = 2 * Math.PI * 58;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--jade-900);
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
   padding: 3px 12px;
   border-radius: 999px;
 }
@@ -727,7 +728,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
 .oc-hint {
   margin: 16px 0 0;
   padding-top: 14px;
-  border-top: 1px solid rgba(212, 208, 195, 0.7);
+  border-top: 1px solid var(--border-hairline);
   font-size: 14px;
   line-height: 1.7;
   color: var(--ink-700);

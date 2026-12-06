@@ -503,7 +503,7 @@ onMounted(async () => {
                   :key="idx"
                   :points="pts"
                   fill="none"
-                  stroke="#e3ded2"
+                  stroke="var(--border-hairline)"
                   stroke-width="1"
                 />
                 <line
@@ -513,7 +513,7 @@ onMounted(async () => {
                   :y1="radarSvg.cy"
                   :x2="ax.outer.x"
                   :y2="ax.outer.y"
-                  stroke="#e8e4d9"
+                  stroke="var(--border-hairline)"
                   stroke-width="1"
                 />
                 <polygon
@@ -558,8 +558,8 @@ onMounted(async () => {
                     <stop offset="100%" stop-color="#1b635c" stop-opacity="0.02" />
                   </linearGradient>
                 </defs>
-                <line x1="28" y1="62" x2="512" y2="62" stroke="#eeeae0" stroke-dasharray="3 4" />
-                <line x1="28" y1="112" x2="512" y2="112" stroke="#eeeae0" stroke-dasharray="3 4" />
+                <line x1="28" y1="62" x2="512" y2="62" stroke="var(--border-hairline)" stroke-dasharray="3 4" />
+                <line x1="28" y1="112" x2="512" y2="112" stroke="var(--border-hairline)" stroke-dasharray="3 4" />
                 <path :d="dayunSvg.area" fill="url(#dyAreaGrad)" />
                 <path :d="dayunSvg.path" fill="none" stroke="#1b635c" stroke-width="2.5" stroke-linecap="round" />
                 <g

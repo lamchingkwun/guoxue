@@ -5,6 +5,23 @@ const STORAGE_KEY_CHATS = 'suanmin_chats_v1';
 const STORAGE_KEY_PROFILE = 'suanmin_active_profile_v1';
 const STORAGE_KEY_PERSONA = 'suanmin_persona_v2';
 const STORAGE_KEY_ONBOARD = 'suanmin_onboarding_done_v2';
+const STORAGE_KEY_THEME = 'suanmin_theme_v1';
+
+function loadInitialTheme() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_THEME);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    /* ignore */
+  }
+  return 'light';
+}
+
+function applyThemeToDom(val) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = val;
+  }
+}
 
 function loadSavedChats() {
   try {
@@ -90,6 +107,8 @@ export const useAgentStore = defineStore('agent', () => {
   const busy = ref(false);
   const showRightPanel = ref(true);
   const sidebarCollapsed = ref(false);
+  const theme = ref(loadInitialTheme());
+  applyThemeToDom(theme.value);
   const persona = ref(localStorage.getItem(STORAGE_KEY_PERSONA) || 'companion'); // 'companion' | 'scholar' | 'advisor'
   const readingStyle = computed({
     get: () => persona.value,
@@ -136,6 +155,19 @@ export const useAgentStore = defineStore('agent', () => {
       /* ignore */
     }
   });
+
+  watch(theme, (v) => {
+    applyThemeToDom(v);
+    try {
+      localStorage.setItem(STORAGE_KEY_THEME, v);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  function toggleTheme() {
+    theme.value = theme.value === 'dark' ? 'light' : 'dark';
+  }
 
   const mockDb = ref({
     is_mock: true,
@@ -1080,6 +1112,8 @@ export const useAgentStore = defineStore('agent', () => {
     busy,
     showRightPanel,
     sidebarCollapsed,
+    theme,
+    toggleTheme,
     persona,
     readingStyle,
     appProfiles,

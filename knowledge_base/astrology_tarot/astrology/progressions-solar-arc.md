@@ -1,44 +1,13 @@
 # 次限推运 + 太阳弧正向推运 Secondary Progressions & Solar Arc Directions
 
-> 用途：用「一天=一年」把本命盘向前推进，读出象征性的人生时机——两套技法共用一个纪元，故同一脚本 `solar_arc.py` 兼出二者。所得是符号性的时间框架，不是命定的未来事件。
+> 用途：用「一天=一年」把本命盘向前推进，读出象征性的人生时机——两套技法共用一个纪元，故同一
 
-本文件是 `scripts/solar_arc.py` 的解读规范。黄经均为回归黄道、`[0,360)`。真实位置由内置星历算出，本文只规定「拿到经度之后」的推运数学与约定。
-
-> ⚠ 底层约束：推运是**符号性的时机框架**，绝不是确定性预言。文案写「此年容易浮现 X 主题 / 是处理 X 的窗口」，不写「X 必将发生」。
-
----
-
-## 0. 一个脚本，两套技法
-
-`solar_arc.py` 共用同一个「推进纪元」`progressed_jd`，同时算：
-
-| 技法 | 每颗点怎么动 | 结果 |
-|---|---|---|
-| **次限推运 secondary progressions** | 每颗行星按**各自真实速度**独立走（月亮快、外行星几乎不动） | 盘会「变形」 |
-| **太阳弧正向推运 solar arc directions** | **所有点用同一个弧（太阳走过的弧）**平移 | 盘「不变形」，刚体旋转 |
-
-```bash
-python3 solar_arc.py --natal natal.json --date 2026-07-10
-```
-
----
-
-## 1. 「一天 = 一年」精确公式（day-for-a-year）
-
-出生后**第 N 天**的真实星图 = 生命**第 N 年**的推运星图。脚本常数与公式：
-
-```python
-TROPICAL_YEAR_DAYS = 365.2422          # 回归年；各家对此常数一致
-elapsed_days = target_jd - natal_jd    # 目标时刻距出生的真实天数
-age_years    = elapsed_days / 365.2422
-progressed_jd = natal_jd + elapsed_days / 365.2422   # = natal_jd + age_years
-# 直觉: 活满 365.2422 天 → 星历只前进 1 "天"
-```
+出生后**第 N 天**的真实星图 = 生命**第 N 年**的推运星图。历法规则：
 
 - 拿到 `progressed_jd` 后，用 `all_positions(prog_jd, PLANETS)` 取**所有行星**的推运黄经。
 - 含小时的精确写法等价于 `progressed_datetime = natal_datetime + timedelta(days=age_years)`；小数部分 × 24 = 需前进的小时数。**次限月亮与四轴对这个小时高度敏感**。
 
-> ⚠ 年长约定分歧（属约定，无单一权威）：`365.2422`（回归年，脚本采用、最常见）／ `365.25`（儒略年）／「用当事人真实生日到生日的间隔」。差异极小；`solar_arc.py` 固定用 `TROPICAL_YEAR_DAYS = 365.2422` 并注释。
+> ⚠ 年长约定分歧（属约定，无单一权威）：`365.2422`（回归年，历法规则、最常见）／ `365.25`（儒略年）／「用当事人真实生日到生日的间隔」。差异极小；`solar_arc.py` 固定用 `TROPICAL_YEAR_DAYS = 365.2422` 并注释。
 
 ---
 
@@ -52,7 +21,7 @@ progressed_jd = natal_jd + elapsed_days / 365.2422   # = natal_jd + age_years
 
 > ⚠ 次限月相周期各源在 **27–30 年**间略有出入（会合月 day-for-year 约 29.5 年最常引）。照实标出，勿硬定单值。
 
-- 脚本的 `progressed_planets` 字段给出这十颗**次限行星**的黄经、星座、`retrograde`。
+- 常规推演中的 字段给出这十颗**次限行星**的黄经、星座、`retrograde`。
 - 次限太阳/月亮**换星座或换宫**时，常对应人生基调 / 情绪焦点的转变。
 
 ---
@@ -61,16 +30,8 @@ progressed_jd = natal_jd + elapsed_days / 365.2422   # = natal_jd + age_years
 
 ### 3.1 弧的取法（向前取值，**不可用最短弧**）
 
-```python
-# progressed = all_positions(prog_jd, PLANETS)
-arc = norm360(progressed["Sun"]["lon"] - natal_sun_lon)   # 向前差, 不用 signed_delta
-def directed(natal_lon):
-    return norm360(natal_lon + arc)                        # 整盘 + 同一个弧
-SOLAR_ARC_ORB = 1.0                                        # 命中容许度 1°
-```
-
-- **为什么向前 (`norm360`) 而非最短弧 (`signed_delta`)**：太阳只会前进，弧随年龄单调增大；**年龄 > 180 岁时最短弧会反向（变负）**，把推运方向算反。脚本注释明确此点：`the Sun only ever advances, and at age > 180 a shortest-arc would silently run backwards`。
-- **近似**：因太阳 ~1°/年，`arc ≈ 年龄（度）`；但真实弧随本命太阳周年速度在 ~0.95°–1.02°/年浮动，**不能用整年龄硬替代**，仍由次限太阳精确算。脚本输出 `solar_arc_deg` 与 `arc_note`。
+- **为什么向前 (`norm360`) 而非最短弧 (`signed_delta`)**：太阳只会前进，弧随年龄单调增大；**年龄 > 180 岁时最短弧会反向（变负）**，把推运方向算反。历法规则：`the Sun only ever advances, and at age > 180 a shortest-arc would silently run backwards`。
+- **近似**：因太阳 ~1°/年，`arc ≈ 年龄（度）`；但真实弧随本命太阳周年速度在 ~0.95°–1.02°/年浮动，**不能用整年龄硬替代**，仍由次限太阳精确算。历法规则 `solar_arc_deg` 与 `arc_note`。
 - **directed(x) = natal(x) + arc** 加到本命每一点，逐点对本命判相位（`find_aspects(directed, natal, preset="modern")`，再筛 `orb ≤ orb`）。
 
 ### 3.2 惯例：容许度与相位类型
@@ -78,20 +39,9 @@ SOLAR_ARC_ORB = 1.0                                        # 命中容许度 1°
 | 项 | 约定 | 备注 |
 |---|---|---|
 | 容许度 | **1°**（覆盖约 2 年：applying 1 年 + separating 1 年） | Noel Tyl 用 1°；从紧者用 **0.5°（30′）**。属约定 |
-| 相位 | 惯例**只读主相位**（尤重合相 0° / 四分 90° / 对分 180°） | 软相位在如此紧 orb 下事件性弱。脚本 `include_minor` 默认关，`--include-minor` 可开（非惯例）；TwoWander 亦用软相位——分歧 |
+| 相位 | 惯例**只读主相位**（尤重合相 0° / 四分 90° / 对分 180°） | 软相位在如此紧 orb 下事件性弱。；TwoWander 亦用软相位——分歧 |
 
-脚本字段 `aspect_convention`：「太阳弧惯例只读主相位（尤重合相/四分/对分），容许度 1° 以内；小相位默认不计。」
-
-### 3.3 脚本两个**必须知道**的关键约定
-
-| # | 约定 | 为什么 |
-|---|---|---|
-| **(a) 排除「推运点 → 本命同名点」的自相位** | 代码筛 `hit["a"] != hit["b"]` | 推运点对其本命同名点的分离**恒等于弧本身**，对每颗点都一样。arc ≈ 60° 时会让**所有行星同时「六分自己」**——这是刚性旋转的**假象 (artefact)**，不是解读。故丢弃自配对。 |
-| **(b) 四轴只用 ASC / MC**（不用 DSC / IC） | `points_from_chart` 的 `ANGLE_NAMES = ("ASC","MC")` | DSC / IC 是 ASC / MC 的**精确对点**；纳入会把每个四轴相位**报两遍**（ASC 的三分必然是 DSC 的六分），并虚增任何基于命中数的统计。 |
-
-> 太阳弧命中本命 **ASC / MC / 日 / 月 / 或本命外行星**的当年，常对应显著人生主题；因每年仅移约 1°，一次精确命中前后**有效期约 2 年**。脚本若本命无四轴（缺出生时刻/地点），警告「太阳弧击中 ASC/MC 的推运无法计算，仅推行星对行星」。
-
----
+历法规则 `aspect_convention`：「太阳弧惯例只读主相位（尤重合相/四分/对分），容许度 1° 以内；小相位默认不计。」
 
 ## 4. 次限 MC / ASC：五种流派（切勿静默选一）
 
@@ -118,12 +68,6 @@ SOLAR_ARC_ORB = 1.0                                        # 命中容许度 1°
 | 折算赤经时间 | **≈ 3m56.5s/天**（1° 赤经 = 4 min 时间） | ④ astro.com 推进 ARMC 的步长 |
 
 > ⚠ **Q1 / Q2 quotidian 亚种的逐变体精确公式未能从一手权威取得**——它们是 quotidian 家族内部对「用哪一刻的恒星时 / 是否取平均」的不同约定，细节 `⚠ 待核实`，照实标出，不臆造公式。
-
-### 脚本立场：**不推次限四轴**，只推行星
-
-`solar_arc.py` 的次限输出 `progressed = all_positions(prog_jd, PLANETS)` **只含十大行星，不含四轴**——它**不按上述五流派中任何一种推算次限 MC/ASC**，以避免在无定论处替用户选流派。（注意与 §3.3 区分：那里被推的 ASC/MC 是**太阳弧 directed** 的四轴，即整盘 + 同一个弧，无流派歧义；而**次限**四轴的五流派问题，脚本一律不碰。）
-
----
 
 ## 5. 次限盘容许度
 
@@ -155,20 +99,7 @@ SOLAR_ARC_ORB = 1.0                                        # 命中容许度 1°
 | Solar arc in RA | 在赤经里取太阳弧再转黄经 |
 | 上升弧 (Ascendant arc) 等 | 以其它「时间钥匙 key」取代太阳弧的少见变体 |
 
-> ⚠ 各家对上升弧等变体定义**不统一**，未坐实单一公式，`⚠ 待核实`。脚本只实现**真太阳弧**（`arc = 次限太阳 − 本命太阳`）。
-
----
-
-## 8. 脚本调用与输出速览
-
-| 参数 | 默认 | 说明 |
-|---|---|---|
-| `--natal` | 必填 | `natal_chart.py --json` 的输出（须含 `jd_ut`） |
-| `--date` | 必填 | 推运目标日期 `YYYY-MM-DD`（早于出生会报错） |
-| `--orb` | **1.0** | 命中容许度（度） |
-| `--include-minor` | 关 | 把小相位也算命中（**非惯例**） |
-
-输出关键字段：`age_years`、`solar_arc_deg`、`progressed_jd`、`progressed_planets`（次限行星）、`directed_points`（本命 + 弧，`is_angle` 标 ASC/MC）、`directed_to_natal_aspects`（太阳弧命中，已排除自相位）、`warnings`。无 1° 内命中是常态，脚本会说明「此刻并非太阳弧的关键节点」。
+> ⚠ 各家对上升弧等变体定义**不统一**，未坐实单一公式，`⚠ 待核实`。。
 
 ---
 

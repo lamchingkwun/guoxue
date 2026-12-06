@@ -337,7 +337,7 @@ function maxWx(wxObj) {
 .yj-chip {
   font-size: 11.5px;
   color: var(--ink-700);
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   padding: 1px 7px;
   border-radius: 6px;
@@ -355,7 +355,7 @@ function maxWx(wxObj) {
 }
 
 .rc-tcard {
-  background: rgba(255, 255, 255, 0.86);
+  background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: 9px;
   padding: 8px 10px;

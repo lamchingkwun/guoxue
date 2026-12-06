@@ -49,6 +49,24 @@ MONTH_ZHI_WANG = {
 WUXING_SHENG = {"木": "火", "火": "土", "土": "金", "金": "水", "水": "木"}
 WUXING_KE = {"木": "土", "土": "水", "水": "火", "火": "金", "金": "木"}
 
+
+def compute_ten_god(day_master: str, target_gan: str) -> str:
+    """Exact Ten-God relationship of target_gan relative to day_master."""
+    dm_wx = GAN_WUXING.get(day_master, "")
+    tg_wx = GAN_WUXING.get(target_gan, "")
+    same_pol = GAN_YINYANG.get(day_master) == GAN_YINYANG.get(target_gan)
+    if dm_wx == tg_wx:
+        return "比肩" if same_pol else "劫财"
+    if WUXING_SHENG.get(dm_wx) == tg_wx:
+        return "食神" if same_pol else "伤官"
+    if WUXING_KE.get(dm_wx) == tg_wx:
+        return "偏财" if same_pol else "正财"
+    if WUXING_KE.get(tg_wx) == dm_wx:
+        return "七杀" if same_pol else "正官"
+    if WUXING_SHENG.get(tg_wx) == dm_wx:
+        return "偏印" if same_pol else "正印"
+    return "正印"
+
 YIMA_BY_ZHI = {
     "申": "寅", "子": "寅", "辰": "寅",
     "寅": "申", "午": "申", "戌": "申",

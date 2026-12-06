@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import sys
 from datetime import date, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from backend.tools.bazi_tool import (
     WUXING_KE,
     WUXING_SHENG,
     ZHI_WUXING,
+    compute_ten_god,
 )
 from backend.tools.fortune_tool import calc_astro_fortune
 
@@ -213,24 +215,6 @@ LUNAR_PHASES = [
 ]
 
 
-def compute_ten_god(day_master: str, target_gan: str) -> str:
-    """Exact Ten-God relationship of target_gan relative to day_master."""
-    dm_wx = GAN_WUXING.get(day_master, "")
-    tg_wx = GAN_WUXING.get(target_gan, "")
-    same_pol = GAN_YINYANG.get(day_master) == GAN_YINYANG.get(target_gan)
-    if dm_wx == tg_wx:
-        return "比肩" if same_pol else "劫财"
-    if WUXING_SHENG.get(dm_wx) == tg_wx:
-        return "食神" if same_pol else "伤官"
-    if WUXING_KE.get(dm_wx) == tg_wx:
-        return "偏财" if same_pol else "正财"
-    if WUXING_KE.get(tg_wx) == dm_wx:
-        return "七杀" if same_pol else "正官"
-    if WUXING_SHENG.get(tg_wx) == dm_wx:
-        return "偏印" if same_pol else "正印"
-    return "正印"
-
-
 def _same_sanhe(z1: str, z2: str) -> bool:
     if not z1 or not z2 or z1 == z2:
         return False
@@ -259,6 +243,17 @@ def _weekday_zh(d: date) -> str:
     return ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][d.weekday()]
 
 
+@lru_cache(maxsize=128)
+def _cached_almanac_for_date(iso: str) -> dict[str, Any]:
+    y, m, d = (int(x) for x in iso.split("-"))
+    return _legacy_almanac.compute(date(y, m, d), None, None, want_cast=False)
+
+
+@lru_cache(maxsize=128)
+def _cached_sky_for_date(iso: str) -> dict[str, Any]:
+    return calc_astrology(birth_date=iso, birth_time="12:00", birth_place=None, enable_network_geocode=False)
+
+
 def calc_daily_fortune(
     *,
     target_date: str | None = None,
@@ -273,7 +268,7 @@ def calc_daily_fortune(
         g = date.today()
     iso = g.isoformat()
 
-    alm = _legacy_almanac.compute(g, None, None, want_cast=False)
+    alm = _cached_almanac_for_date(iso)
     day_gz = alm["bazi_of_day"]["day"]
     day_gan, day_zhi = day_gz[0], day_gz[1]
     day_gan_wx = GAN_WUXING[day_gan]
@@ -357,8 +352,8 @@ def calc_daily_fortune(
     daytime_good = [h for h in ausp_hours if 4 <= h["index"] <= 10] or ausp_hours
     good_hours_text = " · ".join(f"{h['shichen']}({h['hour_range']})" for h in daytime_good[:2]) or "参考十三时辰"
 
-    # Astrology daily sky & transit energy bars
-    astro_sky = calc_astrology(birth_date=iso, birth_time="12:00", birth_place=None, enable_network_geocode=False)
+    # Astrology daily sky & transit energy bars (LRU-cached per date)
+    astro_sky = _cached_sky_for_date(iso)
     lunar_phase = _lunar_phase_from_astro(astro_sky)
     astro_daily: dict[str, Any] = {
         "sun_sign": (astro_sky.get("summary") or {}).get("sun_sign", ""),

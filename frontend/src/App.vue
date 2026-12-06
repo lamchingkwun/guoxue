@@ -26,6 +26,7 @@ const {
   busy,
   showRightPanel,
   sidebarCollapsed,
+  theme,
   persona,
   appProfiles,
   savedReports,
@@ -196,6 +197,21 @@ async function onPromptCard(card) {
   }
   activeView.value = 'chat';
   await store.sendMessage(card.text);
+}
+
+async function onImportChartToSession(e) {
+  const val = e.target?.value || '';
+  if (!val) return;
+  if (val.startsWith('app:')) {
+    await store.activateAppProfile(val.slice(4));
+  } else if (val.startsWith('mock:')) {
+    await store.activateProfile(val.slice(5), false);
+  }
+  e.target.value = '';
+}
+
+async function quickImportAppProfile(profileId) {
+  await store.activateAppProfile(profileId);
 }
 
 async function onActivateProfileFromDrawer(profileId) {
@@ -439,41 +455,19 @@ function onDrawerLinkClick(e) {
             </button>
           </div>
         </div>
-
-        <!-- Local Archive (Mock) -->
-        <div class="side-group">
-          <div class="group-title-row">
-            <span class="group-title">我的档案</span>
-            <span class="mock-tag">模拟</span>
-          </div>
-          <button class="side-btn" @click="activeDbDrawer = 'profiles'">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
-              <circle cx="12" cy="8.5" r="3.5" />
-              <path d="M5.5 19.5c1.2-3.2 3.8-4.8 6.5-4.8s5.3 1.6 6.5 4.8" stroke-linecap="round" />
-            </svg>
-            <span>已存命盘</span>
-            <span class="badge-num">{{ mockDb.counts.profiles }}</span>
-          </button>
-          <button class="side-btn" @click="activeDbDrawer = 'divination_records'">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
-              <path d="M6 4.5h9l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1z" />
-              <path d="M8.5 11.5h7M8.5 15.5h5" stroke-linecap="round" />
-            </svg>
-            <span>占卜记录</span>
-            <span class="badge-num">{{ mockDb.counts.divination_records }}</span>
-          </button>
-          <button class="side-btn" @click="activeDbDrawer = 'almanac_reminders'">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
-              <path d="M18 15v-4a6 6 0 1 0-12 0v4l-1.5 2h15L18 15z" stroke-linejoin="round" />
-              <path d="M10 19a2 2 0 0 0 4 0" stroke-linecap="round" />
-            </svg>
-            <span>择日提醒</span>
-            <span class="badge-num">{{ mockDb.counts.almanac_reminders }}</span>
-          </button>
-        </div>
       </div>
 
       <div class="sidebar-bottom">
+        <button class="side-btn" @click="store.toggleTheme()">
+          <svg v-if="theme === 'dark'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7">
+            <circle cx="12" cy="12" r="4.2" />
+            <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6l-1.5 1.5M7.1 16.9l-1.5 1.5" stroke-linecap="round" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z" stroke-linejoin="round" />
+          </svg>
+          <span>{{ theme === 'dark' ? '切换日间模式' : '切换玄夜模式' }}</span>
+        </button>
         <button class="side-btn" @click="showSettingsModal = true">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
             <circle cx="12" cy="12" r="3" />
@@ -516,6 +510,21 @@ function onDrawerLinkClick(e) {
         </div>
         <div class="topbar-right">
           <span class="notice-pill">民俗文化学习与自我反思 · 非科学预测</span>
+          <button
+            type="button"
+            class="theme-toggle-btn"
+            :title="theme === 'dark' ? '切换为日间宣纸模式' : '切换为玄夜墨玉暗黑模式'"
+            @click="store.toggleTheme()"
+          >
+            <svg v-if="theme === 'dark'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6l-1.5 1.5M7.1 16.9l-1.5 1.5" stroke-linecap="round" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z" stroke-linejoin="round" />
+            </svg>
+            <span>{{ theme === 'dark' ? '日间' : '玄夜' }}</span>
+          </button>
           <button
             v-if="!FULL_WIDTH_VIEWS.has(activeView)"
             class="panel-toggle-btn"
@@ -896,7 +905,27 @@ function onDrawerLinkClick(e) {
         <!-- Toggleable Right Chart & Live Workflow Panel -->
         <aside v-if="rightPanelVisible" class="right-panel">
           <section class="panel-block">
-            <h3 class="panel-heading">当前会话命盘</h3>
+            <div class="panel-heading-row">
+              <h3 class="panel-heading" style="margin: 0">当前会话命盘</h3>
+              <select
+                v-if="appProfiles.length || mockDb.profiles.length"
+                class="panel-import-select"
+                aria-label="导入已保存命盘"
+                @change="onImportChartToSession"
+              >
+                <option value="">{{ sessionSummary?.has_profile ? '切换命盘…' : '导入命盘…' }}</option>
+                <optgroup v-if="appProfiles.length" label="个人中心档案">
+                  <option v-for="ap in appProfiles" :key="'ap-' + ap.id" :value="`app:${ap.id}`">
+                    {{ ap.name }}（{{ ap.relation_tag }}）
+                  </option>
+                </optgroup>
+                <optgroup v-if="mockDb.profiles.length" label="对话确认命盘">
+                  <option v-for="mp in mockDb.profiles" :key="'mp-' + mp.id" :value="`mock:${mp.id}`">
+                    {{ mp.label }}
+                  </option>
+                </optgroup>
+              </select>
+            </div>
             <template v-if="sessionSummary?.has_profile">
               <div class="profile-meta">
                 <span>{{ sessionSummary.profile.birth_date }}</span>
@@ -943,9 +972,26 @@ function onDrawerLinkClick(e) {
                 </div>
               </div>
             </template>
-            <p v-else class="empty-hint">
-              排盘后将自动记住本次对话的已核验命盘，供后续大运、行运与黄历择日沿用。
-            </p>
+            <div v-else class="empty-chart-box">
+              <p class="empty-hint" style="margin: 0 0 10px">
+                当前新对话尚未载入命盘，可直接导入已保存档案或前往排盘。
+              </p>
+              <div v-if="appProfiles.length" class="quick-import-list">
+                <button
+                  v-for="ap in appProfiles.slice(0, 3)"
+                  :key="'qi-' + ap.id"
+                  type="button"
+                  class="quick-import-btn"
+                  @click="quickImportAppProfile(ap.id)"
+                >
+                  <span>导入「{{ ap.name }}」</span>
+                  <em>{{ ap.birth_date }}</em>
+                </button>
+              </div>
+              <button type="button" class="btn-outline sm" style="width: 100%; margin-top: 6px" @click="activeView = 'natal'">
+                前往三盘对照台排盘
+              </button>
+            </div>
 
             <div v-if="sessionSummary?.tarot_summary" class="tarot-strip">
               <div class="tarot-strip-head">
@@ -1278,6 +1324,85 @@ function onDrawerLinkClick(e) {
   background: var(--jade-50);
 }
 
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-950);
+  background: var(--jade-50);
+}
+
+.panel-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.panel-import-select {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  color: var(--jade-950);
+  border-radius: 7px;
+  padding: 3px 7px;
+  font-size: 11.5px;
+  max-width: 118px;
+  cursor: pointer;
+}
+
+.empty-chart-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quick-import-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-import-btn {
+  width: 100%;
+  border: 1px solid var(--border-hairline);
+  background: var(--jade-50);
+  color: var(--jade-950);
+  border-radius: 9px;
+  padding: 7px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.quick-import-btn em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--ink-500);
+}
+
+.quick-import-btn:hover {
+  border-color: var(--jade-700);
+}
+
 .sidebar-top {
   display: flex;
   flex-direction: column;
@@ -1482,7 +1607,7 @@ function onDrawerLinkClick(e) {
 .topbar {
   height: 54px;
   padding: 0 22px;
-  background: rgba(247, 246, 242, 0.88);
+  background: var(--topbar-bg);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border-hairline);
   display: flex;
@@ -1678,7 +1803,7 @@ function onDrawerLinkClick(e) {
 
 .user-bubble {
   max-width: 78%;
-  background: #e9e6dc;
+  background: var(--bg-hover);
   color: var(--ink-900);
   border-radius: 16px 16px 4px 16px;
   padding: 11px 16px;
@@ -1796,7 +1921,7 @@ function onDrawerLinkClick(e) {
 .workflow-details {
   padding: 6px 14px 12px;
   border-top: 1px solid var(--border-hairline);
-  background: #fcfbf8;
+  background: var(--bg-canvas);
 }
 
 .wf-step-list {
@@ -2734,7 +2859,7 @@ function onDrawerLinkClick(e) {
     bottom: 0;
     height: 60px;
     padding-bottom: env(safe-area-inset-bottom, 0);
-    background: rgba(255, 255, 255, 0.94);
+    background: var(--topbar-bg);
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--border-hairline);
     z-index: 60;

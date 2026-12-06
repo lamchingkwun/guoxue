@@ -16,7 +16,7 @@
 > - **黄金黎明**另有一套精确定义：Ace 与同花色公主统辖一个以本元素**固定星座**为中心的
 >   三星座象限，季节由该象限决定 —— 权杖=**夏**（巨蟹·狮子·处女）、圣杯=**秋**、
 >   宝剑=**冬**、星币=**春**（白羊·金牛·双子）。
-> 脚本 `_correspondences.py` 用的是**黄金黎明的这一套**（见 `correspondences/golden-dawn.md` §3）。
+> 。
 > 做「牌↔盘」对应时以黄金黎明为准；上表的宽泛联想只可用于氛围性描述。
 
 **黄金黎明小牌黄道十分度（decan）归属**：每张 2–10 数字牌对应黄道一个 10° 分度——
@@ -25,7 +25,7 @@
 - 宝剑=天秤(2–4)/水瓶(5–7)/双子(8–10)
 - 星币=摩羯(2–4)/金牛(5–7)/处女(8–10)
 
-> 脚本 `scripts/_correspondences.py` 由黄金黎明规则**推导**这 36 个旬度（Chaldean 行星次序 + 各花色三分性），确定性给出每张小牌落在黄道哪一旬、由哪颗行星主管；完整表见 `references/correspondences/golden-dawn.md`。
+> ，确定性给出每张小牌落在黄道哪一旬、由哪颗行星主管；完整表见 `references/correspondences/golden-dawn.md`。
 
 ## 2. ⚠ 核心争议：宝剑=风 还是 宝剑=火？（如实呈现分歧）
 
@@ -41,7 +41,7 @@
 - **马赛塔罗 Tarot de Marseille** 本身**并未内建元素对应**；元素系统是 **Etteilla（约 1790）** 及后来的黄金黎明才附加上去的。故马赛牌中「宝剑属风或火」在原始牌义里是**空白**，由使用者自行赋予。
 - 另有跳脱元素的马赛读法（Jack Chanek）：星币=你「拥有」的资源、宝剑=造成「伤害/纷争 strife」之物、圣杯=对你「有益/和谐 harmony」之物、权杖=你所「做」的行动——不套元素而直接读实义。
 
-> **实作建议**：本库默认采用**方案 A（宝剑=风、权杖=火）**（与 RWS、脚本 `_tarot_common.py` 的 `SUITS` 一致）；但在解读元素平衡/占星盘配对时应保留说明位，提示用户存在方案 B 的对调传统。
+> **流派说明**：通行现代塔罗多采用**方案 A（宝剑=风、权杖=火）**（与 RWS、；但在解读元素平衡/占星盘配对时应保留说明位，同时留意存在方案 B 的对调传统。
 
 ## 3. 数字象征 1–10（数秘学，跨花色通用义）
 
@@ -105,11 +105,11 @@
 
 > 例：**权杖皇后 = 水中之火**（以水般的内在滋养承载火的热情）；**圣杯国王 = 火中之水**（以火般的主动掌控驾驭水的情感）；**宝剑骑士 = 风中之风**（纯粹心智之刃，最迅捷也最易失控）；**星币侍从 = 土中之土**（最踏实、最务实的新手能量）。
 >
-> ⚠ **阶级—次元素的流派分歧**：Waite 本人**未在牌中明列**宫廷牌元素对应，上表为后世通行推定。黄金黎明/Thoth 用 **Knight–Queen–Prince–Princess** 四阶（RWS 之 King ≈ Thoth 之 Knight，RWS 之 Knight ≈ Thoth 之 Prince），命名与对位与 RWS 不同；`scripts/_correspondences.py` 就此并列给出两种互不相容的对位学派（A 按辈分/元素、B 按姿态/图像），不静默择一。命名差异与占星旬度详见 `schools.md` 与 `references/correspondences/golden-dawn.md`。
+> ⚠ **阶级—次元素的流派分歧**：Waite 本人**未在牌中明列**宫廷牌元素对应，上表为后世通行推定。黄金黎明/Thoth 用 **Knight–Queen–Prince–Princess** 四阶（RWS 之 King ≈ Thoth 之 Knight，RWS 之 Knight ≈ Thoth 之 Prince），命名与对位与 RWS 不同；历法规则 就此并列给出两种互不相容的对位学派（A 按辈分/元素、B 按姿态/图像），不静默择一。命名差异与占星旬度详见 `schools.md` 与 `references/correspondences/golden-dawn.md`。
 
 ## 6. 元素尊贵（elemental dignities）速记
 
-相邻两牌的元素会互相修饰（黄金黎明；脚本 `scripts/dignities.py` 据此计算）：
+相邻两牌的元素会互相修饰（黄金黎明；：
 - **同元素**：极大强化（吉凶俱放大）。
 - **火⇄风、水⇄土**：友好·互相强化。
 - **火⇄水、风⇄土**：敌对·互相削弱。
@@ -127,4 +127,4 @@
 4. Dark Days Tarot — Why I Associate Wands with Air and Swords with Fire（宝剑=火/权杖=风对调派论据）— https://www.darkdaystarot.com/single-post/why-i-associate-wands-with-air-and-swords-with-fire-in-my-tarot-decks
 5. ⚠ 论坛观点，非权威：Tarot Forum — Elements: Wands as Air, Swords as Fire — https://www.tarotforum.net/threads/elements-wands-as-air-swords-as-fire.121080/
 6. ⚠ 数秘交叉核对：Spiral Sea Tarot — Spiritual Meaning of Numbers 1–10 — https://www.spiralseatarot.com/numerology
-7. 本技能脚本 `scripts/_correspondences.py`、`scripts/dignities.py`（黄金黎明旬度、宫廷学派、元素尊贵的确定性实现）
+7. 本体系

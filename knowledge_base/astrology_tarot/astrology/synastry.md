@@ -2,7 +2,7 @@
 
 > 用途：把两个人的星盘读在一起——比较盘看跨盘接触、组合盘取中点、Davison 起真实关系盘。所得是关系动力的**象征图景**，不是关系结局的断言。
 
-本文件是 `scripts/synastry.py` 的解读规范。黄经均为回归黄道、`[0,360)`。
+本节为西洋占星行运推演的传统与现代规则说明。黄经均为回归黄道、`[0,360)`。
 
 > ⚠ 底层约束：合盘描述**吸引力与动力的象征模式**，不预言在一起与否、好坏成败。文案写「两人间容易形成 X 张力/共鸣」，不写「你们注定 X」。
 
@@ -10,27 +10,9 @@
 
 ## 0. 圆周中点数学（组合盘的地基）
 
-黄经是模 360° 的圆周量。两点中点**必须走最短弧 (shorter arc)**，否则跨 0° 时会错整整 180°。脚本 `circular_midpoint`：
+黄经是模 360° 的圆周量。两点中点**必须走最短弧 (shorter arc)**，否则跨 0° 时会错整整 180°。，看：
 
-```python
-def signed_delta(a, b):        # 最短带符号差 a-b ∈ (-180, 180]
-    return (a - b + 180.0) % 360.0 - 180.0
-def circular_midpoint(a, b):   # 近中点(短弧中点)
-    return norm360(a + signed_delta(b, a) / 2.0)   # 从 a 出发, 走 a→b 最短弧的一半
-# 远中点 = 近中点 + 180°
-```
-
-**绝不要直接 `(a+b)/2`**——它在跨 0° 时落到远中点。
-
----
-
-## 1. 比较盘 Synastry
-
-### 1.1 定义
-
-把两人各自的本命盘**互相叠加**（不新起一张盘），看：
-
-| 内容 | 判据 | 脚本字段 |
+| 内容 | 判据 | 历法规则 |
 |---|---|---|
 | **跨盘相位 inter-aspects** | `angular_sep(A的点, B的点)` 落在相位角 ± 容许度内 | `cross_aspects`（`a`=A的点、`b`=B的点） |
 | **A 的行星落入 B 的宫位** | 用 B 的宫头判 A 每颗行星落哪一宫 | `a_planets_in_b_houses` |
@@ -57,12 +39,12 @@ def circular_midpoint(a, b):   # 近中点(短弧中点)
 | 六分 | ~4° |
 | 日/月额外加成 | 常 +1°~2°（极紧派写 +6′、Sun–Moon +12′） |
 
-> 合盘接触繁多，orbs 应显著紧于本命。脚本默认预设 **`tight`**（`_DEFAULT_PRESET = "tight"`，= modern × 0.5，日月加成后再折半）。
+> 合盘接触繁多，orbs 应显著紧于本命。历法规则预设 **`tight`**（`_DEFAULT_PRESET = "tight"`，= modern × 0.5，日月加成后再折半）。
 > ⚠ 日/月的额外 orb 加成**流派差异大，属约定**，无单一权威。
 
 ### 1.4 落宫不对称——两个方向都要看
 
-用 **B 的宫位系统**判 A 每颗行星落哪一宫 → A 在 B 生活的哪个领域「注入能量」。**A 落 B 的宫 与 B 落 A 的宫是两套完全不同的结果，都要输出**。脚本分别给 `a_planets_in_b_houses` 与 `b_planets_in_a_houses`；某方无宫位（缺出生时刻/地点）则该方向不报并警告。
+用 **B 的宫位系统**判 A 每颗行星落哪一宫 → A 在 B 生活的哪个领域「注入能量」。**A 落 B 的宫 与 B 落 A 的宫是两套完全不同的结果，都要输出**。历法规则 `a_planets_in_b_houses` 与 `b_planets_in_a_houses`；某方无宫位（缺出生时刻/地点）则该方向不报并警告。
 
 ---
 
@@ -71,10 +53,6 @@ def circular_midpoint(a, b):   # 近中点(短弧中点)
 ### 2.1 定义
 
 不是真实存在过的星图——**取两盘每颗同名行星黄经的圆周中点**，拼出一张「关系本身」的虚拟盘。
-
-```python
-composite_lon[planet] = circular_midpoint(A_lon[planet], B_lon[planet])   # 必须短弧
-```
 
 ### 2.2 跨 0° 陷阱（工作示例）
 
@@ -90,20 +68,14 @@ composite_lon[planet] = circular_midpoint(A_lon[planet], B_lon[planet])   # 必�
 
 ### 2.3 恰好相距 180° 的简并情形
 
-两点正好对分时，短弧**未定义**，两个中点（相差 180°）**同样近、等价**。脚本显式检测并告警：
+两点正好对分时，短弧**未定义**，两个中点（相差 180°）**同样近、等价**。历法规则：
 
-```python
-if abs(angular_sep(lon_a, lon_b) - 180.0) < 1e-6:
-    warning: "{planet}: 两盘恰好对分，短弧中点不存在——A−90° 与 A+90° 两解等价。
-              本脚本取 A−90°（= …），组合盘此点存疑。"
-```
-
-- 脚本此时取 **A − 90°**。推导：`signed_delta(b, a) = (b − a + 180) % 360 − 180`，
+- 传统折中取 **A − 90°**。推导：`signed_delta(b, a) = (b − a + 180) % 360 − 180`，
   当 `b = a + 180` 时结果是 **−180**（不是 +180），故
   `circular_midpoint = norm360(a + (−180)/2) = a − 90`。
   验证：`circular_midpoint(0, 180) = 270`（即 A−90，而非 A+90 = 90）。
 - ⚠ 简并情形**各软件约定不一，无单一权威**；`⚠ 待核实`。
-  脚本固定取 A−90° 并**显式告警**，让解读者知道这是一个约定而非计算结果。
+  历法规则 A−90° 并**显式告警**，让解读者知道这是一个约定而非计算结果。
 
 ### 2.4 组合盘 ASC / MC——三种流派（勿静默选一）
 
@@ -115,12 +87,6 @@ if abs(angular_sep(lon_a, lon_b) - 180.0) < 1e-6:
 
 > - **对角显示坑**（Starzology 警告）：软件有时把对角显示反（ASC↔DSC、MC↔IC），因近/远中点选择差 180°；实现后须验证角落在预期半圈。
 > - ⚠ A 法反推 ASC「用哪个纬度」（两纬度的中点纬度）也有分歧，`⚠ 待核实`。
-
-### 2.5 脚本立场：**只给行星中点，不擅自推四轴**
-
-`synastry.py` 的 `composite` 输出**只含十大行星的中点**与它们之间的相位，**不算 Composite ASC/MC**。脚本 `note` 字段：「组合盘的 ASC/MC 有多种流派算法（中点 MC 反推 vs 中点 ASC vs Davison 实盘），本脚本只给行星中点，不擅自推四轴。」
-
----
 
 ## 3. Davison 关系盘 Davison Relationship Chart
 
@@ -153,12 +119,6 @@ mid_JD_UT = (natal_JD_UT_A + natal_JD_UT_B) / 2.0
 
 用 `mid_JD_UT` 与 `(mid_lat, mid_lon)` 当一张普通本命盘，正常算行星与四轴。
 
-### 3.5 脚本立场：**尚未实现 Davison**
-
-`synastry.py` **目前不实现 Davison 关系盘**（只做比较盘 + 组合盘）。要 Davison 须另按 §3.2–3.4 起真实盘。如实说明，不假装已支持。
-
----
-
 ## 4. 太阳返照盘 Solar Return（可选层）
 
 ### 4.1 定义与计算
@@ -180,23 +140,6 @@ mid_JD_UT = (natal_JD_UT_A + natal_JD_UT_B) / 2.0
 | **修正岁差 (precessed / sidereal-corrected)** | 让太阳真正回到相对恒星的同一位置 |
 
 > 两法差约「岁差 × 年龄」，几十岁可差近 1°。Bradley、Eshelman、Robert Hand 建议对返照盘做岁差修正。须显式选一。
-
----
-
-## 5. 脚本调用与输出速览
-
-```bash
-python3 synastry.py --a alice.json --b bob.json
-```
-
-| 参数 | 默认 | 说明 |
-|---|---|---|
-| `--a` / `--b` | 必填 | 两人的 `natal_chart.py --json` 输出 |
-| `--orbs` | **`tight`** | `modern` / `traditional` / `tight` |
-| `--no-minor` | 关 | 关掉小相位 |
-| `--no-composite` | 关 | 只出比较盘，不出组合盘 |
-
-输出关键字段：`cross_aspects`（跨盘相位）、`a_planets_in_b_houses` / `b_planets_in_a_houses`（不对称落宫）、`composite.planets`（行星中点，无四轴）、`composite.aspects`、`warnings`（含对分简并告警、缺宫位告警）。
 
 ---
 

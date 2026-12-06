@@ -152,7 +152,7 @@
   height: 17px;
   padding: 0 4px;
   margin: 0 2px;
-  border: 1px solid #c5ddd9;
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--jade-50);
   color: var(--jade-900);

@@ -8,9 +8,10 @@ import CityPicker from '../common/CityPicker.vue';
 
 const emit = defineEmits(['open-report', 'open-daily']);
 const store = useAgentStore();
-const { appProfiles, savedReports, bookmarks } = storeToRefs(store);
+const { appProfiles, savedReports, bookmarks, mockDb } = storeToRefs(store);
 
-const activeTab = ref('profiles'); // 'profiles' | 'reports' | 'bookmarks' | 'backup'
+const activeTab = ref('profiles'); // 'profiles' | 'reports' | 'bookmarks' | 'records' | 'backup'
+const recordSubTab = ref('profiles'); // 'profiles' | 'divination_records' | 'almanac_reminders'
 const showEditor = ref(false);
 const saving = ref(false);
 const notice = ref('');
@@ -152,8 +153,14 @@ function splitSummaryPillars(summary) {
     .slice(0, 4);
 }
 
+async function onActivateMockProfile(id) {
+  await store.activateProfile(id, false);
+  showTip('已将该命盘导入为当前会话生效命盘');
+}
+
 onMounted(() => {
   store.refreshAppData();
+  store.refreshMockDb();
 });
 </script>
 
@@ -172,13 +179,16 @@ onMounted(() => {
 
       <div class="pc-tabs">
         <button type="button" :class="{ active: activeTab === 'profiles' }" @click="activeTab = 'profiles'">
-          我的档案 ({{ appProfiles.length }})
+          个人命盘档案 ({{ appProfiles.length }})
         </button>
         <button type="button" :class="{ active: activeTab === 'reports' }" @click="activeTab = 'reports'">
           全景报告库 ({{ savedReports.length }})
         </button>
         <button type="button" :class="{ active: activeTab === 'bookmarks' }" @click="activeTab = 'bookmarks'">
           收藏回答 ({{ bookmarks.length }})
+        </button>
+        <button type="button" :class="{ active: activeTab === 'records' }" @click="activeTab = 'records'">
+          推演与提醒记录 ({{ (mockDb.counts?.profiles || 0) + (mockDb.counts?.divination_records || 0) + (mockDb.counts?.almanac_reminders || 0) }})
         </button>
         <button type="button" :class="{ active: activeTab === 'backup' }" @click="activeTab = 'backup'">
           备份与隐私
@@ -267,7 +277,58 @@ onMounted(() => {
         </article>
       </div>
 
-      <!-- TAB 4: Local Privacy & JSON Backup -->
+      <!-- TAB 4: Confirmed Session Records (Profiles / Divination / Reminders) -->
+      <div v-else-if="activeTab === 'records'" class="list-stack">
+        <div class="rec-subbar">
+          <div class="rec-pills">
+            <button type="button" :class="{ active: recordSubTab === 'profiles' }" @click="recordSubTab = 'profiles'">
+              对话确认命盘 ({{ mockDb.counts?.profiles || 0 }})
+            </button>
+            <button type="button" :class="{ active: recordSubTab === 'divination_records' }" @click="recordSubTab = 'divination_records'">
+              占卜记录 ({{ mockDb.counts?.divination_records || 0 }})
+            </button>
+            <button type="button" :class="{ active: recordSubTab === 'almanac_reminders' }" @click="recordSubTab = 'almanac_reminders'">
+              择日提醒 ({{ mockDb.counts?.almanac_reminders || 0 }})
+            </button>
+          </div>
+          <button
+            v-if="(mockDb[recordSubTab] || []).length"
+            type="button"
+            class="btn-outline sm"
+            @click="store.resetMockDb()"
+          >
+            清空全部记录
+          </button>
+        </div>
+
+        <div v-if="!(mockDb[recordSubTab] || []).length" class="empty-box">
+          <p>暂无此类记录。在 AI 对话或黄历择日工作台中经您确认保存的命盘、占卜或日程提醒会归档在此处。</p>
+        </div>
+        <div v-for="row in mockDb[recordSubTab] || []" :key="row.id" class="row-card">
+          <div>
+            <strong>{{ row.label || row.title || `${row.target_date} ${row.activity}` }}</strong>
+            <div class="row-sub">
+              <span v-if="row.bazi_summary">四柱：{{ row.bazi_summary }} · </span>
+              <span v-if="row.verdict">倾向：{{ row.verdict }} · </span>
+              <span v-if="row.conflict_note">{{ row.conflict_note }} · </span>
+              <span v-if="row.summary">{{ row.summary }}</span>
+            </div>
+          </div>
+          <div class="row-btns">
+            <button
+              v-if="recordSubTab === 'profiles'"
+              type="button"
+              class="btn-solid sm"
+              @click="onActivateMockProfile(row.id)"
+            >
+              导入当前会话
+            </button>
+            <button type="button" class="btn-outline sm" @click="store.deleteMockDbItem(recordSubTab, row.id)">删除</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: Local Privacy & JSON Backup -->
       <section v-else class="backup-card">
         <h3>本机隐私与全量数据备份</h3>
         <p>
@@ -613,6 +674,37 @@ onMounted(() => {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.rec-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rec-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rec-pills button {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-700);
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.rec-pills button.active {
+  background: var(--jade-100);
+  border-color: var(--jade-700);
+  color: var(--jade-950);
+  font-weight: 600;
 }
 
 .modal-scrim {
