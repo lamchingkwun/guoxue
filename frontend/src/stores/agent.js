@@ -107,7 +107,7 @@ export const useAgentStore = defineStore('agent', () => {
   const activeChatId = ref(initialId);
   const activeView = ref('daily'); // 'daily' | 'chat' | 'natal' | 'fortune' | 'synastry' | 'almanac' | 'divination' | 'report' | 'profile' | 'knowledge'
   const busy = ref(false);
-  const showRightPanel = ref(true);
+  const showRightPanel = ref(typeof window === 'undefined' ? true : window.innerWidth >= 1100);
   const sidebarCollapsed = ref(false);
   const theme = ref(loadInitialTheme());
   applyThemeToDom(theme.value);
@@ -137,6 +137,7 @@ export const useAgentStore = defineStore('agent', () => {
   );
   const moods = ref([]);
   const cities = ref([]);
+  const cityProvinces = ref([]);
 
   function toggleHomeGuide() {
     homeGuideCollapsed.value = !homeGuideCollapsed.value;
@@ -555,6 +556,7 @@ export const useAgentStore = defineStore('agent', () => {
       if (r.ok) {
         const data = await r.json();
         cities.value = data.cities || [];
+        cityProvinces.value = data.provinces || [];
       }
     } catch {
       /* ignore */
@@ -1227,6 +1229,7 @@ export const useAgentStore = defineStore('agent', () => {
     openGuideModal,
     moods,
     cities,
+    cityProvinces,
     messages,
     steps,
     sessionSummary,
@@ -1240,6 +1243,7 @@ export const useAgentStore = defineStore('agent', () => {
     kbDocCount,
     kbJumpTarget,
     init,
+    refreshHealth,
     refreshMockDb,
     refreshAppData,
     refreshSolarTerm,

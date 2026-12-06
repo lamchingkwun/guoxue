@@ -815,6 +815,20 @@ function askAiAlmanac() {
 }
 
 @media (max-width: 820px) {
+  .studio-page {
+    padding: 12px 12px 88px;
+  }
+  .studio-head h2 {
+    font-size: 19px;
+  }
+  .studio-form,
+  .panel-card,
+  .hero-card {
+    padding: 14px 12px;
+  }
+  .inline-row {
+    flex-wrap: wrap;
+  }
   .yiji-grid,
   .meihua-grid {
     grid-template-columns: 1fr;

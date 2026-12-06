@@ -11,6 +11,7 @@ Upgrades Know-your-fate's bazi capability:
 from __future__ import annotations
 
 import json
+import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -140,19 +141,58 @@ def _hour_to_shichen_index(hour: int) -> int:
     return (hour + 1) // 2
 
 
+_PROVINCE_PREFIX_RE = re.compile(r"^.{2,8}?(?:省|维吾尔自治区|回族自治区|壮族自治区|自治区)")
+_ADMIN_SUFFIXES = ("特别行政区", "自治州", "地区", "市", "盟", "区", "县")
+
+
+def _strip_admin_suffix(text: str) -> str:
+    s = text.strip()
+    for suffix in _ADMIN_SUFFIXES:
+        if s.endswith(suffix) and len(s) > len(suffix) + 1:
+            return s[: -len(suffix)]
+    return s
+
+
 def lookup_city_offline(place: str | None) -> dict[str, Any] | None:
     if not place:
         return None
     clean = place.strip()
-    for suffix in ("市", "特别行政区", "区", "县"):
-        if clean.endswith(suffix) and len(clean) > len(suffix) + 1:
-            stripped = clean[: -len(suffix)]
-            if stripped in _CITIES:
-                return {"key": stripped, **_CITIES[stripped]}
+    if not clean:
+        return None
+
+    # 1. Exact key match (e.g. "梅州", "吉林", "London")
     if clean in _CITIES:
         return {"key": clean, **_CITIES[clean]}
+
+    # 2. Strip administrative suffix ("梅州市" -> "梅州", "香港特别行政区" -> "香港")
+    stripped = _strip_admin_suffix(clean)
+    if stripped in _CITIES:
+        return {"key": stripped, **_CITIES[stripped]}
+
+    # 3. Strip leading province/autonomous region ("吉林省长春市" -> "长春", not "吉林")
+    without_prov = _PROVINCE_PREFIX_RE.sub("", clean).strip()
+    if without_prov and without_prov != clean:
+        if without_prov in _CITIES:
+            return {"key": without_prov, **_CITIES[without_prov]}
+        stripped_wp = _strip_admin_suffix(without_prov)
+        if stripped_wp in _CITIES:
+            return {"key": stripped_wp, **_CITIES[stripped_wp]}
+        # Substring match within city portion after province (longest key first)
+        matches = [k for k in _CITIES if k in without_prov]
+        if matches:
+            best = max(matches, key=len)
+            return {"key": best, **_CITIES[best]}
+
+    # 4. Substring match on full string (longest key first, e.g. "大理白族自治州" -> "大理")
+    matches = [k for k in _CITIES if k in clean]
+    if matches:
+        best = max(matches, key=len)
+        return {"key": best, **_CITIES[best]}
+
+    # 5. Match against display_name (e.g. "Meizhou" / "广东省梅州市")
+    clean_lower = clean.lower()
     for k, v in _CITIES.items():
-        if k in clean or clean in v["display_name"]:
+        if clean_lower in str(v.get("display_name", "")).lower():
             return {"key": k, **v}
     return None
 

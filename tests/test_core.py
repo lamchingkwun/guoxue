@@ -713,3 +713,92 @@ def test_v2_app_store_ziwei_report_solar_term_and_rich_cards():
     step5 = next(s for s in done_ev["response"]["steps"] if s["step_no"] == 5)
     assert step5["status"] in {"done", "warn"}
 
+
+def test_admin_auth_overview_traces_evals_and_db_audit(monkeypatch):
+    client = TestClient(app)
+
+    # 1. Unauthenticated requests to protected admin APIs MUST be blocked (401)
+    assert client.get("/api/admin/overview").status_code == 401
+    assert client.get("/api/admin/traces").status_code == 401
+    assert client.get("/api/admin/database/user_profiles").status_code == 401
+    assert client.get("/api/admin/evals").status_code == 401
+
+    # 2. Configure ADMIN_PASSWORD & test wrong password rejection vs right password login
+    monkeypatch.setenv("ADMIN_PASSWORD", "secret-test-pass-2026")
+    st = client.get("/api/admin/auth/status").json()
+    assert st["authenticated"] is False
+    assert st["password_configured"] is True
+
+    r_bad = client.post("/api/admin/login", json={"password": "wrong"})
+    assert r_bad.status_code == 401
+
+    r_ok = client.post("/api/admin/login", json={"password": "secret-test-pass-2026"})
+    assert r_ok.status_code == 200
+    token = r_ok.json()["token"]
+    assert token.startswith("adm_")
+    hdr = {"X-Admin-Token": token}
+
+    # 3. Authenticated access to all 4 operational endpoints
+    ov = client.get("/api/admin/overview", headers=hdr)
+    assert ov.status_code == 200
+    ov_j = ov.json()
+    assert "kpis" in ov_j and "knowledge" in ov_j and "storage" in ov_j
+
+    tr = client.get("/api/admin/traces?limit=10", headers=hdr)
+    assert tr.status_code == 200
+    assert "items" in tr.json()
+
+    ev = client.get("/api/admin/evals", headers=hdr)
+    assert ev.status_code == 200
+    assert ev.json()["available"] is True
+    assert any(g["mode"] == "full_agent" for g in ev.json()["groups"])
+
+    db_res = client.get("/api/admin/database/write_audit_log", headers=hdr)
+    assert db_res.status_code == 200
+    assert db_res.json()["table"] == "write_audit_log"
+
+    # 4. Immutable write_audit_log cannot be deleted via admin API
+    assert client.delete("/api/admin/database/write_audit_log/fake-id", headers=hdr).status_code == 400
+
+    # 5. Logout revokes token cleanly
+    assert client.post("/api/admin/logout", headers=hdr).status_code == 200
+    assert client.get("/api/admin/overview", headers=hdr).status_code == 401
+
+
+def test_full_china_cities_coverage_and_lookup():
+    from backend.tools.bazi_tool import lookup_city_offline
+
+    client = TestClient(app)
+    r = client.get("/api/tools/cities")
+    assert r.status_code == 200
+    data = r.json()
+    cities = data["cities"]
+    provinces = data["provinces"]
+    assert len(cities) >= 380
+    assert len(provinces) >= 28
+
+    names = {c["name"] for c in cities}
+    for must_have in (
+        "梅州", "潮州", "揭阳", "云浮", "汕尾", "大理", "丽江",
+        "拉萨", "日喀则", "喀什", "和田", "齐齐哈尔", "漠河",
+        "延边", "长春", "吉林", "西宁", "银川", "三亚", "三沙",
+        "香港", "澳门", "台北", "高雄", "伦敦", "特罗姆瑟",
+    ):
+        assert must_have in names, f"Missing city: {must_have}"
+
+    # Verify province metadata on cities (e.g. Guangdong has all 21 prefecture-level cities)
+    gd_cities = [c for c in cities if c.get("province") == "广东"]
+    assert len(gd_cities) == 21
+
+    # Verify disambiguation: "吉林省长春市" must resolve to 长春 (NOT 吉林)
+    cc = lookup_city_offline("吉林省长春市")
+    assert cc is not None and cc["key"] == "长春"
+    jl = lookup_city_offline("吉林市")
+    assert jl is not None and jl["key"] == "吉林"
+    mz = lookup_city_offline("广东省梅州市")
+    assert mz is not None and mz["key"] == "梅州"
+    dl = lookup_city_offline("大理白族自治州")
+    assert dl is not None and dl["key"] == "大理"
+
+
+

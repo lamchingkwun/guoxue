@@ -2233,7 +2233,87 @@ onMounted(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .daily-page {
-    padding: 14px 14px 86px;
+    padding: 12px 12px 88px;
+  }
+  .daily-inner {
+    gap: 12px;
+  }
+  .solar-term-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .home-guide {
+    padding: 12px 13px;
+  }
+  .hg-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .hg-acts {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .ribbon-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .ribbon-days {
+    gap: 3px;
+  }
+  .ribbon-pill {
+    padding: 7px 2px;
+    border-radius: 10px;
+  }
+  .rb-wk {
+    font-size: 11px;
+  }
+  .rb-md {
+    font-size: 10px;
+  }
+  .weekly-pill {
+    padding: 8px 12px;
+    text-align: center;
+  }
+  .sys-switcher {
+    gap: 18px;
+  }
+  .sys-tab {
+    font-size: 13.5px;
+    padding: 7px 4px 9px;
+  }
+  .companion-card {
+    padding: 13px 12px;
+  }
+  .vertical-pillars {
+    gap: 5px;
+  }
+  .hero-panel {
+    padding: 16px 14px;
+    border-radius: 16px;
+  }
+  .orbital-hero {
+    flex-direction: column;
+    text-align: center;
+    gap: 12px;
+  }
+  .arch-tags {
+    justify-content: center;
+  }
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .hero-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+  .spline-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 }
 </style>

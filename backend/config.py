@@ -180,6 +180,7 @@ class Settings:
         default_factory=lambda: PROJECT_ROOT / "backend" / "config" / "providers.json"
     )
     frontend_dist: Path = field(default_factory=lambda: PROJECT_ROOT / "frontend" / "dist")
+    admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", "").strip())
 
 
 class ProviderStore:

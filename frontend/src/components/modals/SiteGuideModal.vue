@@ -516,6 +516,29 @@ function go(target) {
 }
 
 @media (max-width: 680px) {
+  .guide-scrim {
+    padding: 10px;
+  }
+  .guide-modal {
+    max-height: 90dvh;
+    border-radius: 16px;
+  }
+  .gm-head,
+  .gm-body,
+  .gm-foot {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .gm-tabs {
+    padding-left: 12px;
+    padding-right: 12px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+  .gm-tabs button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
   .mod-grid {
     grid-template-columns: 1fr;
   }

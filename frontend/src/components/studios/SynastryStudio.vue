@@ -766,6 +766,16 @@ function openShare() {
 }
 
 @media (max-width: 820px) {
+  .syn-page {
+    padding: 12px 12px 88px;
+  }
+  .syn-head h2 {
+    font-size: 19px;
+  }
+  .syn-form,
+  .panel-card {
+    padding: 14px 12px;
+  }
   .dual-inputs,
   .dual-chart-strip,
   .asp-cols,

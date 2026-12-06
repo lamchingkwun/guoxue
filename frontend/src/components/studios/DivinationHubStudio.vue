@@ -801,6 +801,42 @@ const HOLD_CIRC = 2 * Math.PI * 58;
 }
 
 @media (max-width: 780px) {
+  .div-page {
+    padding: 12px 12px 88px;
+  }
+  .div-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .div-head h2 {
+    font-size: 19px;
+  }
+  .hub-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .hub-tabs button {
+    padding: 7px 6px;
+    font-size: 12.5px;
+  }
+  .panel-card {
+    padding: 15px 13px;
+    border-radius: 14px;
+  }
+  .oracle-stage {
+    padding: 20px 14px 24px;
+  }
+  .oracle-card-face {
+    padding: 20px 15px;
+  }
+  .oc-quote {
+    font-size: 20px;
+  }
+  .action-bar {
+    justify-content: center;
+  }
   .hex-trio,
   .mh-inputs {
     grid-template-columns: 1fr;

@@ -261,6 +261,8 @@ body,
   margin: 0;
   padding: 0;
   height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background:
     radial-gradient(circle at 12% 10%, rgba(27, 99, 92, 0.035) 0%, transparent 45%),
     radial-gradient(circle at 88% 85%, rgba(168, 125, 57, 0.04) 0%, transparent 45%),
@@ -270,6 +272,7 @@ body,
   font-size: 14.5px;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   text-rendering: optimizeLegibility;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
@@ -280,11 +283,28 @@ body,
 }
 
 button,
+a {
+  touch-action: manipulation;
+}
+
+button,
 input,
 textarea,
 select {
   font-family: inherit;
   caret-color: var(--jade-700);
+}
+
+@media (max-width: 768px) {
+  input[type="text"],
+  input[type="password"],
+  input[type="number"],
+  input[type="date"],
+  input[type="search"],
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 button:focus-visible,

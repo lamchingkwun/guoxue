@@ -1251,4 +1251,27 @@ function askAiDeepReading() {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+@media (max-width: 768px) {
+  .studio-page {
+    padding: 12px 12px 88px;
+    gap: 12px;
+  }
+  .studio-head h2 {
+    font-size: 19px;
+  }
+  .panel-card,
+  .form-card {
+    padding: 14px 12px;
+  }
+  .triad-grid {
+    gap: 6px;
+  }
+  .pillar-table {
+    font-size: 12px;
+  }
+  .gz-cell {
+    font-size: 16px;
+  }
+}
 </style>

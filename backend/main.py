@@ -15,6 +15,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from backend.admin.auth import AdminAuthManager
+from backend.admin.service import AdminAnalyticsService
 from backend.config import ProviderStore, get_settings
 from backend.llm.client import LLMClient
 from backend.ontology.schemas import BirthProfile, CalendarType, Gender, KnowledgeSystem, MockWriteType, RunMode
@@ -46,6 +48,13 @@ app_store = AppPersistenceStore(settings.project_root / "data" / "suanmin_app.sq
 state_store = SessionStateStore()
 llm_client = LLMClient(settings)
 trace_logger = TraceLogger(settings.trace_log_path)
+admin_auth = AdminAuthManager(settings.admin_password)
+admin_service = AdminAnalyticsService(
+    project_root=settings.project_root,
+    trace_log_path=settings.trace_log_path,
+    app_db_path=app_store.db_path,
+    mock_db_path=mock_db.db_path,
+)
 orchestrator = SixStepOrchestrator(
     settings=settings,
     kb=kb,
@@ -300,7 +309,9 @@ async def get_settings_public() -> dict[str, Any]:
 
 
 @app.post("/api/settings/providers")
-async def upsert_provider(body: dict[str, Any]) -> dict[str, Any]:
+async def upsert_provider(body: dict[str, Any], request: Request) -> dict[str, Any]:
+    if os.getenv("RENDER"):
+        _require_admin(request)
     try:
         return provider_store.upsert(body)
     except ValueError as exc:
@@ -308,13 +319,17 @@ async def upsert_provider(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/api/settings/providers/{provider_id}/test")
-async def test_provider(provider_id: str) -> dict[str, Any]:
+async def test_provider(provider_id: str, request: Request) -> dict[str, Any]:
+    if os.getenv("RENDER"):
+        _require_admin(request)
     raw = provider_store.get_raw(provider_id)
     return await llm_client.probe(raw)
 
 
 @app.delete("/api/settings/providers/{provider_id}")
-async def delete_provider(provider_id: str) -> dict[str, Any]:
+async def delete_provider(provider_id: str, request: Request) -> dict[str, Any]:
+    if os.getenv("RENDER"):
+        _require_admin(request)
     try:
         removed = provider_store.remove(provider_id)
     except ValueError as exc:
@@ -491,10 +506,21 @@ async def get_knowledge_chunk(chunk_id: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 @app.get("/api/tools/cities")
 async def list_offline_cities() -> dict[str, Any]:
-    """Return structured offline city database with longitude & true-solar-time offsets."""
-    hot_names = {"北京", "上海", "广州", "深圳", "杭州", "成都", "重庆", "武汉", "南京", "西安", "苏州", "天津", "长沙", "郑州", "厦门", "香港", "台北"}
+    """Return structured offline city database covering all 34 provincial divisions of China + overseas."""
+    hot_names = {
+        "北京", "上海", "广州", "深圳", "杭州", "成都", "重庆", "武汉",
+        "南京", "西安", "苏州", "天津", "长沙", "郑州", "厦门", "青岛",
+        "香港", "澳门", "台北",
+    }
+    province_order = [
+        "直辖市", "广东", "浙江", "江苏", "山东", "四川", "河南", "湖北", "湖南",
+        "福建", "河北", "安徽", "江西", "陕西", "山西", "辽宁", "吉林", "黑龙江",
+        "云南", "贵州", "广西", "甘肃", "内蒙古", "新疆", "海南", "宁夏", "青海",
+        "西藏", "港澳台", "海外",
+    ]
     items: list[dict[str, Any]] = []
     seen_display: set[str] = set()
+    seen_provinces: set[str] = set()
     for name, info in OFFLINE_CITIES.items():
         # Skip duplicate ASCII alias like "London" when "伦敦" already exists
         disp = info.get("display_name") or name
@@ -504,7 +530,13 @@ async def list_offline_cities() -> dict[str, Any]:
         lon = float(info.get("lon", 120.0))
         tz = str(info.get("tz", "Asia/Shanghai"))
         offset_min = round((lon - 120.0) * 4.0, 1) if tz == "Asia/Shanghai" else None
-        if name in hot_names:
+        province = str(info.get("province") or (
+            "港澳台" if tz in {"Asia/Hong_Kong", "Asia/Macau", "Asia/Taipei"}
+            else ("国内城市" if tz == "Asia/Shanghai" else "海外")
+        ))
+        seen_provinces.add(province)
+        is_hot = name in hot_names
+        if is_hot:
             group = "热门城市"
         elif tz == "Asia/Shanghai":
             group = "国内城市"
@@ -515,13 +547,18 @@ async def list_offline_cities() -> dict[str, Any]:
         items.append({
             "name": name,
             "display_name": disp,
+            "province": province,
             "lon": round(lon, 2),
             "lat": round(float(info.get("lat", 0.0)), 2),
             "tz": tz,
             "offset_min": offset_min,
+            "is_hot": is_hot,
             "group": group,
         })
-    return {"cities": items}
+    ordered_provinces = [p for p in province_order if p in seen_provinces] + [
+        p for p in sorted(seen_provinces) if p not in province_order
+    ]
+    return {"cities": items, "provinces": ordered_provinces, "total": len(items)}
 
 
 @app.post("/api/tools/natal")
@@ -1340,6 +1377,117 @@ async def test_knowledge_search(req: KnowledgeSearchRequest) -> dict[str, Any]:
 @app.post("/api/knowledge/reindex")
 async def reindex_knowledge() -> dict[str, Any]:
     return kb_manager.reindex()
+
+
+# ==============================================================================
+# Admin Operations Console APIs (Auth-Protected: Langfuse + Dify + SoybeanAdmin)
+# ==============================================================================
+class AdminLoginRequest(BaseModel):
+    password: str | None = None
+    quick_local: bool = False
+
+
+def _admin_token_from(request: Request) -> str | None:
+    tok = (request.headers.get("X-Admin-Token") or "").strip()
+    if tok:
+        return tok
+    auth = (request.headers.get("Authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return None
+
+
+def _require_admin(request: Request) -> None:
+    if not admin_auth.verify_token(_admin_token_from(request)):
+        raise HTTPException(status_code=401, detail="需要管理员身份验证，请先登录后台。")
+
+
+@app.get("/api/admin/auth/status")
+async def admin_auth_status(request: Request) -> dict[str, Any]:
+    return admin_auth.auth_status(
+        token=_admin_token_from(request),
+        is_local_dev=_is_local_dev_request(request),
+    )
+
+
+@app.post("/api/admin/login")
+async def admin_login(req: AdminLoginRequest, request: Request) -> dict[str, Any]:
+    try:
+        return admin_auth.login(
+            password=req.password,
+            is_local_dev=_is_local_dev_request(request),
+            quick_local=req.quick_local,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@app.post("/api/admin/logout")
+async def admin_logout(request: Request) -> dict[str, Any]:
+    admin_auth.revoke_token(_admin_token_from(request))
+    return {"ok": True}
+
+
+@app.get("/api/admin/overview")
+async def admin_overview(request: Request) -> dict[str, Any]:
+    _require_admin(request)
+    return admin_service.get_overview(
+        settings=settings,
+        kb=kb,
+        provider_store=provider_store,
+        active_session_count=len(getattr(state_store, "_sessions", {})),
+    )
+
+
+@app.get("/api/admin/traces")
+async def admin_traces(
+    request: Request,
+    status: str = "all",
+    q: str = "",
+    limit: int = 50,
+    offset: int = 0,
+) -> dict[str, Any]:
+    _require_admin(request)
+    return admin_service.list_traces(status=status, query=q, limit=limit, offset=offset)
+
+
+@app.get("/api/admin/traces/export")
+async def admin_export_traces(request: Request) -> FileResponse:
+    _require_admin(request)
+    if not settings.trace_log_path.exists():
+        raise HTTPException(status_code=404, detail="尚无推演轨迹日志文件。")
+    return FileResponse(
+        path=str(settings.trace_log_path),
+        media_type="application/x-ndjson",
+        filename="suanmin_trace_log.jsonl",
+    )
+
+
+@app.get("/api/admin/database/{table}")
+async def admin_database_table(request: Request, table: str, limit: int = 80) -> dict[str, Any]:
+    _require_admin(request)
+    try:
+        return admin_service.list_database_table(table=table, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/admin/database/{table}/{record_id}")
+async def admin_database_delete(request: Request, table: str, record_id: str) -> dict[str, Any]:
+    _require_admin(request)
+    try:
+        ok = admin_service.delete_database_record(table=table, record_id=record_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not ok:
+        raise HTTPException(status_code=404, detail="记录不存在或已删除。")
+    return {"ok": True}
+
+
+@app.get("/api/admin/evals")
+async def admin_evals(request: Request) -> dict[str, Any]:
+    _require_admin(request)
+    return admin_service.get_eval_summary()
 
 
 @app.websocket("/ws")

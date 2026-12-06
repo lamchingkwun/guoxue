@@ -828,6 +828,48 @@ onMounted(() => {
 }
 
 @media (max-width: 780px) {
+  .pc-page {
+    padding: 12px 12px 88px;
+  }
+  .pc-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pc-head h2 {
+    font-size: 19px;
+  }
+  .pc-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 8px;
+  }
+  .pc-tabs button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .prof-card {
+    padding: 14px 13px;
+  }
+  .pf-pillars {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .modal-scrim {
+    padding: 10px;
+    align-items: flex-start;
+    overflow-y: auto;
+  }
+  .editor-modal {
+    margin: 12px 0 80px;
+    border-radius: 15px;
+  }
+  .em-head,
+  .em-body,
+  .em-foot {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
   .prof-grid,
   .em-row2 {
     grid-template-columns: 1fr;

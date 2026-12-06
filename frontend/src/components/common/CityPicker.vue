@@ -5,34 +5,66 @@ import { useAgentStore } from '../../stores/agent.js';
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
-  placeholder: { type: String, default: '搜索或选择出生城市…' },
+  placeholder: { type: String, default: '输入城市或省份名搜索（全国覆盖）…' },
 });
 const emit = defineEmits(['update:modelValue']);
 
 const store = useAgentStore();
-const { cities } = storeToRefs(store);
+const { cities, cityProvinces } = storeToRefs(store);
 
 const wrapEl = ref(null);
 const open = ref(false);
 const searchText = ref('');
+const activeProvince = ref('热门');
 
-const hotCities = computed(() => (cities.value || []).filter((c) => c.group === '热门城市'));
-
-const filteredCities = computed(() => {
-  const kw = searchText.value.trim().toLowerCase();
-  const list = cities.value || [];
-  if (!kw) return list;
-  return list.filter(
-    (c) =>
-      String(c.name || '').toLowerCase().includes(kw) ||
-      String(c.display_name || '').toLowerCase().includes(kw),
-  );
+const provinceTabs = computed(() => {
+  const fromApi = cityProvinces.value || [];
+  if (fromApi.length > 0) {
+    return ['热门', ...fromApi];
+  }
+  const seen = [];
+  for (const c of cities.value || []) {
+    const p = c.province || c.group || '国内城市';
+    if (!seen.includes(p)) seen.push(p);
+  }
+  return ['热门', ...seen];
 });
 
-const groupedFiltered = computed(() => {
+const hotCities = computed(() =>
+  (cities.value || []).filter((c) => c.is_hot || c.group === '热门城市'),
+);
+
+const isSearching = computed(() => searchText.value.trim().length > 0);
+
+const displayedCities = computed(() => {
+  const list = cities.value || [];
+  const kw = searchText.value.trim().toLowerCase();
+  if (kw) {
+    const exactOrPrefix = [];
+    const others = [];
+    for (const c of list) {
+      const name = String(c.name || '').toLowerCase();
+      const disp = String(c.display_name || '').toLowerCase();
+      const prov = String(c.province || '').toLowerCase();
+      if (name === kw || name.startsWith(kw)) {
+        exactOrPrefix.push(c);
+      } else if (name.includes(kw) || disp.includes(kw) || prov.includes(kw)) {
+        others.push(c);
+      }
+    }
+    return [...exactOrPrefix, ...others];
+  }
+
+  if (activeProvince.value === '热门') {
+    return hotCities.value;
+  }
+  return list.filter((c) => (c.province || c.group) === activeProvince.value);
+});
+
+const groupedSearchResults = computed(() => {
   const groups = new Map();
-  for (const c of filteredCities.value) {
-    const g = c.group || '其他城市';
+  for (const c of displayedCities.value) {
+    const g = isSearching.value ? (c.province || c.group || '其他') : activeProvince.value;
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(c);
   }
@@ -61,6 +93,12 @@ function selectCity(name) {
   open.value = false;
 }
 
+function clearCity() {
+  emit('update:modelValue', '');
+  searchText.value = '';
+  open.value = true;
+}
+
 function onInput(e) {
   const v = e.target.value;
   emit('update:modelValue', v);
@@ -77,10 +115,12 @@ function onDocClick(e) {
 onMounted(() => {
   if (!cities.value.length) store.refreshCities();
   document.addEventListener('mousedown', onDocClick);
+  document.addEventListener('touchstart', onDocClick, { passive: true });
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocClick);
+  document.removeEventListener('touchstart', onDocClick);
 });
 </script>
 
@@ -98,9 +138,20 @@ onBeforeUnmount(() => {
         @input="onInput"
       />
       <button
+        v-if="modelValue"
+        type="button"
+        class="cp-clear-btn"
+        title="清空城市"
+        aria-label="清空城市"
+        @click.stop="clearCity"
+      >
+        ×
+      </button>
+      <button
         type="button"
         class="cp-arrow-btn"
-        title="展开城市列表"
+        title="展开全国城市列表"
+        aria-label="展开全国城市列表"
         @click.stop="toggleDropdown"
       >
         <svg
@@ -118,9 +169,34 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="open" class="cp-dropdown">
-      <!-- Hot City Quick Chips (when not actively filtering) -->
-      <div v-if="!searchText.trim() && hotCities.length" class="cp-hot-section">
-        <div class="cp-sec-lbl">热门城市</div>
+      <!-- Top status bar -->
+      <div class="cp-head-bar">
+        <span v-if="isSearching" class="cp-head-txt">
+          搜索「{{ searchText }}」· 命中 <strong>{{ displayedCities.length }}</strong> 座城市
+        </span>
+        <span v-else class="cp-head-txt">
+          全国 34 省区市 + 海外 · 共 <strong>{{ cities.length }}</strong> 座城市
+        </span>
+        <button type="button" class="cp-close-mini" @click="open = false">收起</button>
+      </div>
+
+      <!-- Horizontal Province Filter Tabs (when not searching) -->
+      <div v-if="!isSearching && provinceTabs.length" class="cp-prov-strip">
+        <button
+          v-for="p in provinceTabs"
+          :key="p"
+          type="button"
+          class="cp-prov-pill"
+          :class="{ active: activeProvince === p }"
+          @click="activeProvince = p"
+        >
+          {{ p }}
+        </button>
+      </div>
+
+      <!-- Hot City Quick Grid when on '热门' tab -->
+      <div v-if="!isSearching && activeProvince === '热门' && hotCities.length" class="cp-hot-section">
+        <div class="cp-sec-lbl">常用热门城市（左右滑动上方省份标签可查全国任意地级市）</div>
         <div class="cp-hot-grid">
           <button
             v-for="c in hotCities"
@@ -135,12 +211,12 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Full Searchable Scroll List -->
+      <!-- Searchable / Province-filtered Scroll List -->
       <div class="cp-scroll">
-        <div v-if="groupedFiltered.length === 0" class="cp-empty">
-          未在内置城市库找到「{{ searchText }}」，可直接回车保留自定义输入
+        <div v-if="groupedSearchResults.length === 0" class="cp-empty">
+          未在内置城市库找到「{{ searchText }}」，可直接保留自定义城市名称，或尝试输入所属地级市名
         </div>
-        <div v-for="[groupName, rows] in groupedFiltered" :key="groupName" class="cp-group">
+        <div v-for="[groupName, rows] in groupedSearchResults" :key="groupName" class="cp-group">
           <div class="cp-sec-lbl">{{ groupName }}（{{ rows.length }}）</div>
           <button
             v-for="c in rows"
@@ -169,6 +245,7 @@ onBeforeUnmount(() => {
 .city-picker {
   position: relative;
   width: 100%;
+  min-width: 0;
 }
 
 .cp-input-shell {
@@ -196,6 +273,20 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
+.cp-clear-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-400);
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.cp-clear-btn:hover {
+  color: var(--ink-900);
+}
+
 .cp-arrow-btn {
   border: none;
   background: transparent;
@@ -205,6 +296,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .cp-arrow-btn:hover {
@@ -216,14 +308,82 @@ onBeforeUnmount(() => {
   top: calc(100% + 6px);
   left: 0;
   right: 0;
-  min-width: 310px;
-  z-index: 45;
+  min-width: min(340px, 100%);
+  z-index: 60;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   box-shadow: var(--shadow-modal);
   overflow: hidden;
   animation: fade-rise 0.14s var(--ease-spring);
+}
+
+.cp-head-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+.cp-head-txt strong {
+  color: var(--jade-900);
+}
+
+.cp-close-mini {
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.cp-close-mini:hover {
+  background: var(--bg-surface-hover);
+  color: var(--ink-900);
+}
+
+.cp-prov-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-hairline);
+  scrollbar-width: thin;
+}
+
+.cp-prov-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-600);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s ease;
+}
+
+.cp-prov-pill:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+}
+
+.cp-prov-pill.active {
+  background: var(--jade-900);
+  border-color: var(--jade-900);
+  color: #fff;
+  font-weight: 600;
 }
 
 .cp-hot-section {
@@ -242,7 +402,7 @@ onBeforeUnmount(() => {
 .cp-hot-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 
 .cp-hot-chip {
@@ -250,7 +410,7 @@ onBeforeUnmount(() => {
   background: var(--bg-surface);
   color: var(--ink-700);
   border-radius: 7px;
-  padding: 3px 9px;
+  padding: 4px 10px;
   font-size: 12px;
   cursor: pointer;
 }
@@ -264,8 +424,9 @@ onBeforeUnmount(() => {
 }
 
 .cp-scroll {
-  max-height: 240px;
+  max-height: 250px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
@@ -282,7 +443,7 @@ onBeforeUnmount(() => {
   border: none;
   background: transparent;
   width: 100%;
-  padding: 6px 8px;
+  padding: 7px 8px;
   border-radius: 7px;
   display: flex;
   align-items: center;
@@ -307,6 +468,7 @@ onBeforeUnmount(() => {
 
 .cp-row-left strong {
   color: var(--ink-900);
+  flex-shrink: 0;
 }
 
 .cp-disp {
@@ -329,5 +491,38 @@ onBeforeUnmount(() => {
   text-align: center;
   font-size: 12.5px;
   color: var(--ink-400);
+  line-height: 1.5;
+}
+
+@media (max-width: 768px) {
+  .cp-input {
+    font-size: 16px;
+    padding: 9px 10px;
+  }
+
+  .cp-dropdown {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .cp-prov-pill {
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+
+  .cp-hot-chip {
+    padding: 6px 11px;
+    font-size: 13px;
+  }
+
+  .cp-row {
+    min-height: 40px;
+    padding: 8px 8px;
+    font-size: 13.5px;
+  }
+
+  .cp-lon {
+    font-size: 10.5px;
+  }
 }
 </style>

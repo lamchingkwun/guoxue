@@ -1594,6 +1594,9 @@ onMounted(async () => {
 }
 
 @media (max-width: 960px) {
+  .kb-page {
+    padding: 12px 12px 88px;
+  }
   .system-tabs {
     grid-template-columns: 1fr;
   }
@@ -1605,6 +1608,13 @@ onMounted(async () => {
   }
   .form-row-2 {
     grid-template-columns: 1fr;
+  }
+  .detail-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .mode-switch {
+    flex-wrap: wrap;
   }
 }
 </style>

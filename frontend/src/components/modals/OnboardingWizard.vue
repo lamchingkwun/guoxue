@@ -316,4 +316,21 @@ function skipOnboarding() {
 .btn-ghost:hover {
   color: var(--ink-900);
 }
+
+@media (max-width: 768px) {
+  .ob-scrim {
+    padding: 10px;
+    align-items: flex-start;
+    overflow-y: auto;
+  }
+  .ob-card {
+    margin: 12px 0 80px;
+    border-radius: 16px;
+  }
+  .ob-top,
+  .ob-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
 </style>

@@ -24,3 +24,5 @@ services:
         value: https://lamchingkwun.github.io
       - key: LLM_API_KEY
         sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

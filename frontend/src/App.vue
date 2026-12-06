@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, nextTick, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAgentStore } from './stores/agent.js';
 import { renderMarkdown } from './composables/useMarkdown.js';
@@ -16,6 +16,7 @@ import ProfileCenterStudio from './components/studios/ProfileCenterStudio.vue';
 import KnowledgeStudio from './components/studios/KnowledgeStudio.vue';
 import OnboardingWizard from './components/modals/OnboardingWizard.vue';
 import SiteGuideModal from './components/modals/SiteGuideModal.vue';
+import AdminDashboardStudio from './components/admin/AdminDashboardStudio.vue';
 import ChatRichCard from './components/chat/ChatRichCard.vue';
 
 const store = useAgentStore();
@@ -46,13 +47,14 @@ const {
 } = storeToRefs(store);
 
 const draftInput = ref('');
+const composerInputEl = ref(null);
 const chatScrollEl = ref(null);
 const copiedId = ref(null);
 const mobileDrawerOpen = ref(false);
 const reportPendingTarget = ref(null);
 const apiBaseInput = ref(getApiBase());
 const needsBackendBanner = ref(isStaticPagesWithoutBackend());
-const providerForm = ref({ label: '', baseUrl: '', model: '', wireApi: 'chat', apiKey: '' });
+const showAdvancedConn = ref(isStaticPagesWithoutBackend());
 const providerStatus = ref('');
 
 function onSaveApiBase() {
@@ -90,9 +92,10 @@ const VIEW_TITLES = {
   divination: '灵感占卜台',
   profile: '个人中心 · 永久档案',
   knowledge: '典籍知识库',
+  admin: '后台运营管理控制台',
 };
 
-const FULL_WIDTH_VIEWS = new Set(['knowledge', 'daily', 'synastry', 'report', 'profile']);
+const FULL_WIDTH_VIEWS = new Set(['knowledge', 'daily', 'synastry', 'report', 'profile', 'admin']);
 
 const topbarTitle = computed(() => {
   if (activeView.value !== 'chat') {
@@ -104,28 +107,114 @@ const topbarTitle = computed(() => {
 
 const rightPanelVisible = computed(() => showRightPanel.value && !FULL_WIDTH_VIEWS.has(activeView.value));
 
-const QUICK_PROMPTS = [
-  {
-    title: '八字与星盘双盘初探',
-    desc: '同步排算四柱八字与西洋本命星盘，参详典籍脉络与性格事业主题',
-    text: '公历 1998 年 5 月 12 日早 8 点半，男，广州出生。请排八字与占星本命盘，解读性格与事业主题。',
-  },
-  {
-    title: '重要日程黄历择吉',
-    desc: '按拟定事项查黄历宜忌、建除冲煞与黄道吉时，结合命盘避冲参考',
-    text: '结合刚才的命盘，2026年11月28日签租房合同有什么黄历讲究？合适的话帮我存个提醒。',
-  },
-  {
-    title: '农历生辰大运流年',
-    desc: '支持农历与闰月精准转换，顺逆推演十年大运与流年干支引动',
-    text: '农历1990年闰五月十五早上8点半，女，杭州出生，帮我排八字并看2026年大运流年。',
-  },
-  {
-    title: '塔罗三牌与星盘共鸣',
-    desc: '亲手抽取三张塔罗牌，通过黄金黎明对应体系与本命星盘交叉对照',
-    action: 'tarot',
-  },
-];
+const primarySavedProfile = computed(() => {
+  const list = appProfiles.value || [];
+  return list.find((p) => p.is_primary) || list[0] || null;
+});
+
+const welcomeContextProfile = computed(() => {
+  if (sessionSummary.value?.has_profile) {
+    const sp = sessionSummary.value.profile || {};
+    const matched = (appProfiles.value || []).find(
+      (p) => p.birth_date === sp.birth_date && (!sp.birth_time || p.birth_time === sp.birth_time),
+    );
+    return {
+      source: 'session',
+      id: matched?.id || null,
+      name: matched?.name || (sp.birth_place ? `${sp.birth_place}命盘` : '当前会话命盘'),
+      birth_date: sp.birth_date,
+      birth_time: sp.birth_time || '',
+      birth_place: sp.birth_place || '',
+    };
+  }
+  const ap = primarySavedProfile.value;
+  if (ap) {
+    return {
+      source: 'app',
+      id: ap.id,
+      name: ap.name || '我的主档案',
+      birth_date: ap.birth_date,
+      birth_time: ap.birth_time || '',
+      birth_place: ap.birth_place || '',
+    };
+  }
+  return null;
+});
+
+function formatTodayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const welcomePrompts = computed(() => {
+  const prof = welcomeContextProfile.value;
+  const nowYear = new Date().getFullYear();
+  const todayStr = formatTodayIso();
+
+  if (prof) {
+    return [
+      {
+        title: '深度解读我的双盘格局',
+        tag: `基于「${prof.name}」`,
+        desc: '结合你已保存的四柱八字与西洋本命盘，拆解核心性格特质、天赋优势与事业发力方向',
+        action: 'send_with_profile',
+        text: `请结合我当前已核验的命盘（${prof.name}），从四柱八字与西洋本命星盘两个维度，深入解读我的核心性格、天赋优势以及最适合深耕的事业与合作方向。`,
+      },
+      {
+        title: `推演我的 ${nowYear} 大运与流年`,
+        tag: `基于「${prof.name}」`,
+        desc: `结合当前十年大运与 ${nowYear} 年流年干支引动，梳理接下来几个月的事业、财务与人际节奏`,
+        action: 'send_with_profile',
+        text: `请结合我当前已核验的命盘（${prof.name}），推演我目前所处的十年大运与 ${nowYear} 年流年走势，重点指出未来三个月的机遇窗口与需要注意的节奏。`,
+      },
+      {
+        title: '近一周黄历择吉与避冲',
+        tag: '结合本人命盘',
+        desc: `从今日（${todayStr}）起核查近期黄历宜忌、建除冲煞与黄道吉时，为签约、出行或重要安排避冲`,
+        action: 'send_with_profile',
+        text: `请结合我当前已核验的命盘，查看今日（${todayStr}）及未来几天的黄历宜忌、建除与冲煞情况，告诉我哪几天最适合安排重要沟通、签约或出行，哪些时段宜稳守。`,
+      },
+      {
+        title: '塔罗三牌阵 · 静心问事',
+        tag: '78 张全牌交互',
+        desc: '亲手洗牌切牌抽取三张韦特塔罗并自定正逆位，结合你的本命星盘做黄金黎明交叉共鸣解读',
+        action: 'tarot',
+      },
+    ];
+  }
+
+  return [
+    {
+      title: '排算我的八字与西洋星盘',
+      tag: '去排盘建档',
+      desc: '输入一次你的公历/农历生辰与出生城市，保存后所有 AI 对话与每日运势都将自动关联本人命盘',
+      action: 'open_natal',
+    },
+    {
+      title: `询问 ${nowYear} 年大运与流年`,
+      tag: '填入提问模板',
+      desc: '在下方输入框填入可编辑提问模板，替换成你自己的出生日期、时间与城市即可发送推演',
+      action: 'prefill',
+      text: `我的出生信息是：公历（或农历）____年__月__日 __:__，性别：__，出生城市：____。请帮我排八字与星盘，并重点解读当前十年大运与 ${nowYear} 年流年走势。`,
+    },
+    {
+      title: '今日与近期黄历择日参考',
+      tag: `今日 ${todayStr}`,
+      desc: '直接查询今日黄历宜忌、值神建除、冲煞与黄道吉时，也可以补充你的具体事项做针对性择吉',
+      action: 'send',
+      text: `请帮我查询今日（${todayStr}）的传统黄历宜忌、建除值神、冲煞与黄道吉时，并告诉我今天适合推进哪些日常事务、哪些事情建议改日。`,
+    },
+    {
+      title: '塔罗三牌阵 · 静心问事',
+      tag: '78 张全牌交互',
+      desc: '无需先建档即可进入 78 张全牌塔罗台，亲手切牌抽三张并定正逆位，获取即时牌义与 AI 延伸解读',
+      action: 'tarot',
+    },
+  ];
+});
 
 const activeDbRows = computed(() => {
   if (!activeDbDrawer.value) return [];
@@ -146,8 +235,34 @@ const lastMsgTextLen = computed(() => {
   return last ? (last.text?.length || 0) + (last.findings?.length || 0) : 0;
 });
 
+function openAdminConsole() {
+  showSettingsModal.value = false;
+  mobileDrawerOpen.value = false;
+  activeView.value = 'admin';
+}
+
+function onGlobalAdminKey(e) {
+  if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+    e.preventDefault();
+    openAdminConsole();
+  }
+}
+
 onMounted(() => {
   store.init();
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('admin') === '1' || window.location.hash === '#admin') {
+      activeView.value = 'admin';
+    }
+  } catch {
+    /* ignore */
+  }
+  window.addEventListener('keydown', onGlobalAdminKey);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalAdminKey);
 });
 
 watch(
@@ -196,6 +311,22 @@ async function onPromptCard(card) {
   if (card.action === 'tarot') {
     activeView.value = 'divination';
     return;
+  }
+  if (card.action === 'open_natal') {
+    activeView.value = 'natal';
+    return;
+  }
+  if (card.action === 'prefill') {
+    draftInput.value = card.text || '';
+    await nextTick();
+    composerInputEl.value?.focus();
+    return;
+  }
+  if (card.action === 'send_with_profile') {
+    const prof = welcomeContextProfile.value;
+    if (prof && prof.source === 'app' && prof.id) {
+      await store.activateAppProfile(prof.id);
+    }
   }
   activeView.value = 'chat';
   await store.sendMessage(card.text);
@@ -250,20 +381,6 @@ async function copyReply(msg) {
     }, 1800);
   } catch {
     /* ignore */
-  }
-}
-
-async function onSaveProvider() {
-  providerStatus.value = '正在保存并测试连通性…';
-  try {
-    const saved = await store.saveProvider(providerForm.value);
-    providerForm.value.apiKey = '';
-    const probe = await store.testProvider(saved.id);
-    providerStatus.value = probe.ok
-      ? `已保存并连通（${probe.model}）`
-      : `已保存，连通性测试提示：${probe.error}`;
-  } catch (err) {
-    providerStatus.value = err.message || '保存失败';
   }
 }
 
@@ -470,12 +587,12 @@ function onDrawerLinkClick(e) {
           </svg>
           <span>{{ theme === 'dark' ? '切换日间模式' : '切换玄夜模式' }}</span>
         </button>
-        <button class="side-btn" @click="showSettingsModal = true">
+        <button class="side-btn" @click="showSettingsModal = true; mobileDrawerOpen = false">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
-          <span>模型设置</span>
+          <span>偏好与模型</span>
         </button>
       </div>
     </aside>
@@ -625,6 +742,13 @@ function onDrawerLinkClick(e) {
 
             <KnowledgeStudio v-else-if="activeView === 'knowledge'" key="knowledge" />
 
+            <AdminDashboardStudio
+              v-else-if="activeView === 'admin'"
+              key="admin"
+              @exit-admin="activeView = 'daily'"
+              @open-knowledge="activeView = 'knowledge'"
+            />
+
             <div v-else key="chat" class="chat-view-col">
             <div ref="chatScrollEl" class="chat-feed">
               <!-- Welcome Empty State -->
@@ -643,14 +767,30 @@ function onDrawerLinkClick(e) {
                   融合四柱八字、西洋占星、塔罗象征与传统黄历择日，先据历表排盘、再溯经典出处，陪伴你的自我觉察与日常筹备。
                 </p>
 
+                <div v-if="welcomeContextProfile" class="welcome-profile-bar">
+                  <span class="wpb-dot" />
+                  <span>
+                    已自动关联你的命盘：<strong>{{ welcomeContextProfile.name }}</strong>
+                    （{{ welcomeContextProfile.birth_date }}<template v-if="welcomeContextProfile.birth_place"> · {{ welcomeContextProfile.birth_place }}</template>）
+                  </span>
+                  <button type="button" class="wpb-link" @click="activeView = 'profile'">切换档案</button>
+                </div>
+                <div v-else class="welcome-profile-bar empty">
+                  <span>尚未保存个人命盘，可直接提问或</span>
+                  <button type="button" class="wpb-link" @click="activeView = 'natal'">先去排盘建档 →</button>
+                </div>
+
                 <div class="prompt-grid">
                   <button
-                    v-for="card in QUICK_PROMPTS"
+                    v-for="card in welcomePrompts"
                     :key="card.title"
                     class="prompt-card"
                     @click="onPromptCard(card)"
                   >
-                    <div class="prompt-card-title">{{ card.title }}</div>
+                    <div class="prompt-card-head">
+                      <span class="prompt-card-title">{{ card.title }}</span>
+                      <span v-if="card.tag" class="prompt-card-tag">{{ card.tag }}</span>
+                    </div>
                     <div class="prompt-card-desc">{{ card.desc }}</div>
                   </button>
                 </div>
@@ -865,6 +1005,7 @@ function onDrawerLinkClick(e) {
             <div class="composer-area">
               <div class="composer-shell">
                 <textarea
+                  ref="composerInputEl"
                   v-model="draftInput"
                   rows="2"
                   placeholder="输入生辰排盘、运势推演或黄历择日问题，Enter 发送，Shift + Enter 换行…"
@@ -918,8 +1059,19 @@ function onDrawerLinkClick(e) {
           </Transition>
         </main>
 
+        <!-- Mobile Backdrop Scrim for Slide-Over Right Chart Panel -->
+        <div
+          v-if="rightPanelVisible"
+          class="right-panel-scrim"
+          @click="showRightPanel = false"
+        />
+
         <!-- Toggleable Right Chart & Live Workflow Panel -->
         <aside v-if="rightPanelVisible" class="right-panel">
+          <div class="rp-mobile-head">
+            <span>命盘与推演面板</span>
+            <button type="button" class="rp-mobile-close" aria-label="关闭命盘面板" @click="showRightPanel = false">×</button>
+          </div>
           <section class="panel-block">
             <div class="panel-heading-row">
               <h3 class="panel-heading" style="margin: 0">当前会话命盘</h3>
@@ -1123,11 +1275,11 @@ function onDrawerLinkClick(e) {
       </div>
     </div>
 
-    <!-- Modal: Model Settings -->
+    <!-- Modal: User-Facing Preferences & Model Switcher (Provider/API Key CRUD moved to Admin Console!) -->
     <div v-if="showSettingsModal" class="modal-scrim" @click.self="showSettingsModal = false">
-      <div class="modal-box">
+      <div class="modal-box pref-modal">
         <div class="drawer-head">
-          <h3>模型服务设置</h3>
+          <h3>偏好与模型设置</h3>
           <button class="close-btn" @click="showSettingsModal = false">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
@@ -1136,58 +1288,93 @@ function onDrawerLinkClick(e) {
         </div>
 
         <div class="field-group">
-          <label>当前选用模型</label>
-          <select v-model="activeProviderId" class="field-input">
-            <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.label }}</option>
-          </select>
-        </div>
-
-        <div class="field-group">
-          <label>后端 API 地址（GitHub Pages 远程联接可选）</label>
-          <div style="display: flex; gap: 6px">
-            <input
-              v-model="apiBaseInput"
-              class="field-input"
-              style="flex: 1"
-              placeholder="同源部署留空；GitHub Pages 可填 https://你的后端域名"
-            />
-            <button type="button" class="btn-outline sm" @click="onSaveApiBase">应用</button>
+          <label>选用 AI 推理档位</label>
+          <div class="pref-option-list">
+            <button
+              v-for="p in providers"
+              :key="p.id"
+              type="button"
+              class="pref-option-card"
+              :class="{ active: activeProviderId === p.id }"
+              @click="activeProviderId = p.id"
+            >
+              <div class="poc-top">
+                <strong>{{ p.label || p.model }}</strong>
+                <span v-if="activeProviderId === p.id" class="poc-check">当前选用</span>
+              </div>
+              <span class="poc-sub">模型引擎：{{ p.model }}</span>
+            </button>
           </div>
         </div>
 
-        <div class="divider-line" />
-
         <div class="field-group">
-          <label>自定义服务名称</label>
-          <input v-model="providerForm.label" class="field-input" placeholder="如：DeepSeek / 通义千问" />
-        </div>
-        <div class="field-group">
-          <label>接口地址</label>
-          <input v-model="providerForm.baseUrl" class="field-input" placeholder="https://api.deepseek.com/v1" />
-        </div>
-        <div class="field-row">
-          <div class="field-group">
-            <label>模型名称</label>
-            <input v-model="providerForm.model" class="field-input" placeholder="deepseek-chat" />
-          </div>
-          <div class="field-group">
-            <label>接口协议</label>
-            <select v-model="providerForm.wireApi" class="field-input">
-              <option value="chat">Chat Completions</option>
-              <option value="responses">Responses</option>
-            </select>
+          <label>默认解读语气</label>
+          <div class="pref-persona-grid">
+            <button
+              v-for="opt in PERSONA_OPTIONS"
+              :key="opt.key"
+              type="button"
+              class="pref-persona-btn"
+              :class="{ active: persona === opt.key }"
+              @click="persona = opt.key"
+            >
+              <strong>{{ opt.label }}</strong>
+              <span>{{ opt.tip }}</span>
+            </button>
           </div>
         </div>
+
         <div class="field-group">
-          <label>API Key</label>
-          <input v-model="providerForm.apiKey" type="password" class="field-input" placeholder="sk-..." />
+          <label>界面外观主题</label>
+          <div class="pref-theme-row">
+            <button
+              type="button"
+              class="pref-theme-btn"
+              :class="{ active: theme === 'light' }"
+              @click="theme = 'light'"
+            >
+              宣纸青玉（日间）
+            </button>
+            <button
+              type="button"
+              class="pref-theme-btn"
+              :class="{ active: theme === 'dark' }"
+              @click="theme = 'dark'"
+            >
+              玄夜墨玉（护眼暗黑）
+            </button>
+          </div>
         </div>
 
-        <div v-if="providerStatus" class="status-note">{{ providerStatus }}</div>
+        <!-- Collapsible Advanced Connection (hidden by default unless GitHub Pages lacks backend) -->
+        <div class="adv-conn-wrap">
+          <button type="button" class="adv-toggle" @click="showAdvancedConn = !showAdvancedConn">
+            <span>{{ showAdvancedConn ? '收起高级连接设置 ▴' : '高级连接设置（远程后端地址）▾' }}</span>
+          </button>
+          <div v-if="showAdvancedConn" class="field-group" style="margin-top: 8px">
+            <div style="display: flex; gap: 6px">
+              <input
+                v-model="apiBaseInput"
+                class="field-input"
+                style="flex: 1"
+                placeholder="同源部署留空；远程静态前端可填 https://你的后端域名"
+              />
+              <button type="button" class="btn-outline sm" @click="onSaveApiBase">应用</button>
+            </div>
+            <div v-if="providerStatus" class="status-note" style="margin-top: 6px">{{ providerStatus }}</div>
+          </div>
+        </div>
 
-        <div class="confirm-btns" style="margin-top: 14px; justify-content: flex-end">
-          <button class="btn-outline" @click="showSettingsModal = false">关闭</button>
-          <button class="btn-solid" @click="onSaveProvider">保存并测试</button>
+        <div class="pref-footer">
+          <button
+            type="button"
+            class="admin-secret-link"
+            title="需管理员口令验证（快捷键 Ctrl+Shift+A 或访问 ?admin=1）"
+            @click="openAdminConsole"
+          >
+            管理后台 · 供应商与运维 →
+          </button>
+          <button class="btn-solid" @click="showSettingsModal = false">完成</button>
         </div>
       </div>
     </div>
@@ -1770,10 +1957,56 @@ function onDrawerLinkClick(e) {
 }
 
 .welcome-copy {
-  margin: 0 auto 30px;
+  margin: 0 auto 18px;
   max-width: 540px;
   color: var(--ink-500);
   font-size: 14.5px;
+}
+
+.welcome-profile-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 auto 20px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--jade-50);
+  border: 1px solid rgba(27, 99, 92, 0.22);
+  font-size: 12.5px;
+  color: var(--ink-700);
+}
+
+.welcome-profile-bar.empty {
+  background: var(--bg-surface);
+  border-color: var(--border-hairline);
+}
+
+.welcome-profile-bar strong {
+  color: var(--jade-950);
+}
+
+.wpb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--jade-700);
+  flex-shrink: 0;
+}
+
+.wpb-link {
+  border: none;
+  background: transparent;
+  color: var(--jade-700);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.wpb-link:hover {
+  text-decoration: underline;
 }
 
 .prompt-grid {
@@ -1787,7 +2020,7 @@ function onDrawerLinkClick(e) {
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
-  padding: 16px 18px;
+  padding: 15px 17px;
   cursor: pointer;
   transition: border-color 0.18s, background 0.18s, transform 0.18s;
 }
@@ -1798,11 +2031,29 @@ function onDrawerLinkClick(e) {
   transform: translateY(-1px);
 }
 
+.prompt-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
 .prompt-card-title {
   font-size: 14.5px;
   font-weight: 600;
   color: var(--ink-900);
-  margin-bottom: 5px;
+}
+
+.prompt-card-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--jade-900);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .prompt-card-desc {
@@ -2820,6 +3071,11 @@ function onDrawerLinkClick(e) {
   flex-wrap: wrap;
 }
 
+.right-panel-scrim,
+.rp-mobile-head {
+  display: none;
+}
+
 .mobile-scrim {
   display: none;
 }
@@ -2832,12 +3088,93 @@ function onDrawerLinkClick(e) {
   .content-split.has-right {
     grid-template-columns: minmax(0, 1fr);
   }
+  .right-panel-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 35, 32, 0.34);
+    z-index: 66;
+  }
   .right-panel {
-    display: none;
+    position: fixed;
+    top: 52px;
+    right: 0;
+    bottom: 0;
+    width: min(320px, 88vw);
+    z-index: 68;
+    background: var(--bg-surface);
+    border-left: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-modal);
+    animation: fade-rise 0.16s var(--ease-spring);
+  }
+  .rp-mobile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border-hairline);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--jade-950);
+  }
+  .rp-mobile-close {
+    border: 1px solid var(--border-hairline);
+    background: var(--bg-canvas);
+    color: var(--ink-600);
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 }
 
 @media (max-width: 768px) {
+  .app-shell {
+    overflow-x: hidden;
+  }
+  .topbar {
+    height: 52px;
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .topbar-left {
+    flex: 1;
+    min-width: 0;
+    gap: 7px;
+  }
+  .topbar-title {
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .back-chat-pill {
+    display: none;
+  }
+  .topbar-right {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .theme-toggle-btn,
+  .panel-toggle-btn {
+    padding: 6px 8px;
+    min-height: 32px;
+    min-width: 32px;
+    justify-content: center;
+  }
+  .theme-toggle-btn span,
+  .panel-toggle-btn span {
+    display: none;
+  }
+  .right-panel {
+    bottom: 60px;
+  }
   .mobile-scrim {
     display: block;
     position: fixed;
@@ -2850,14 +3187,14 @@ function onDrawerLinkClick(e) {
     top: 0;
     bottom: 0;
     left: 0;
-    width: 260px;
+    width: min(276px, 84vw);
     z-index: 70;
     transform: translateX(-105%);
     transition: transform 0.24s var(--ease-spring);
     box-shadow: var(--shadow-modal);
   }
   .sidebar.collapsed {
-    width: 260px;
+    width: min(276px, 84vw);
     padding: 14px 12px;
     opacity: 1;
     pointer-events: auto;
@@ -2865,14 +3202,79 @@ function onDrawerLinkClick(e) {
   .sidebar.mobile-open {
     transform: translateX(0);
   }
+  .chat-del-btn {
+    opacity: 0.72;
+  }
   .notice-pill {
     display: none;
   }
+  .chat-feed {
+    padding: 14px 12px 12px;
+  }
+  .welcome-stage {
+    margin-top: 14px;
+  }
+  .welcome-heading {
+    font-size: 22px;
+  }
+  .welcome-copy {
+    font-size: 13.5px;
+    margin-bottom: 18px;
+  }
   .prompt-grid {
     grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .prompt-card {
+    padding: 13px 14px;
+  }
+  .user-bubble {
+    max-width: 88%;
+    padding: 10px 13px;
+    font-size: 14px;
+  }
+  .assistant-msg {
+    gap: 8px;
+  }
+  .ai-avatar {
+    width: 26px;
+    height: 26px;
+  }
+  .composer-area {
+    padding: 8px 10px 10px;
+  }
+  .composer-shell {
+    padding: 8px 10px 8px 12px;
+    border-radius: 14px;
+  }
+  .composer-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .composer-left-tools {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .chat-stage {
     padding-bottom: 62px;
+  }
+  .modal-scrim {
+    padding: 10px;
+  }
+  .modal-card {
+    max-width: 100%;
+    max-height: 88dvh;
+    overflow-y: auto;
+    border-radius: 16px;
+  }
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+  .citation-drawer {
+    width: 100vw;
+    max-width: 100vw;
   }
   .mobile-bottom-bar {
     display: grid;
@@ -2905,6 +3307,162 @@ function onDrawerLinkClick(e) {
     color: var(--jade-900);
     font-weight: 700;
   }
+}
+
+/* User-Facing Preferences Modal */
+.pref-modal {
+  max-width: 500px;
+}
+
+.pref-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pref-option-card {
+  text-align: left;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  border-radius: 11px;
+  padding: 10px 13px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.pref-option-card:hover {
+  border-color: var(--jade-700);
+}
+
+.pref-option-card.active {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+}
+
+.poc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ink-900);
+}
+
+.poc-check {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--jade-100);
+  color: var(--jade-900);
+}
+
+.poc-sub {
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+.pref-persona-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pref-persona-btn {
+  text-align: left;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  border-radius: 10px;
+  padding: 9px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pref-persona-btn strong {
+  font-size: 12.5px;
+  color: var(--ink-900);
+}
+
+.pref-persona-btn span {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-500);
+}
+
+.pref-persona-btn.active {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+}
+
+.pref-theme-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pref-theme-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--ink-700);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pref-theme-btn.active {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+  color: var(--jade-950);
+  font-weight: 600;
+}
+
+.adv-conn-wrap {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.adv-toggle {
+  border: none;
+  background: transparent;
+  color: var(--ink-400);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.adv-toggle:hover {
+  color: var(--jade-700);
+}
+
+.pref-footer {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-secret-link {
+  border: none;
+  background: transparent;
+  color: var(--ink-400);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.admin-secret-link:hover {
+  color: var(--jade-700);
+  text-decoration: underline;
 }
 
 @media print {

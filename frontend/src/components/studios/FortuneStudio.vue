@@ -1868,11 +1868,79 @@ onMounted(() => {
 }
 
 @media (max-width: 720px) {
+  .studio-page {
+    padding: 12px 12px 88px;
+    gap: 12px;
+  }
+  .command-bar {
+    padding: 12px 12px 0;
+  }
+  .cb-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .ctrl-select {
+    flex: 1;
+    min-width: 0;
+  }
+  .quick-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .panel-card {
+    padding: 14px 12px;
+    border-radius: 14px;
+  }
+  .dayun-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
   .year-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
   }
   .month-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .cal-wrap {
+    padding: 7px 5px;
+  }
+  .cal-weekdays {
+    font-size: 10.5px;
+    margin-bottom: 4px;
+  }
+  .cal-grid {
+    gap: 3px;
+  }
+  .cal-blank {
+    min-height: 44px;
+  }
+  .cal-cell {
+    padding: 4px 1px;
+    border-radius: 7px;
+    min-width: 0;
+  }
+  .cc-top {
+    padding: 0 1px;
+  }
+  .cc-day {
+    font-size: 10px;
+  }
+  .cc-rel {
+    font-size: 8.5px;
+    padding: 0 2px;
+  }
+  .cc-gz {
+    font-size: 11.5px;
+  }
+  .cc-sub {
+    font-size: 8.5px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .ddc-dims,
   .dim-grid-4,

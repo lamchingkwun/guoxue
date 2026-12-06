@@ -101,10 +101,16 @@ const pendingOrientationZh = computed(() => (pendingReversed.value ? '逆位' : 
 
 onMounted(() => {
   question.value = props.initialQuestion || '';
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', onResizeViewport);
+  }
 });
 
 onUnmounted(() => {
   clearTimeout(revealTimer);
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', onResizeViewport);
+  }
 });
 
 function buildFan() {
@@ -215,16 +221,23 @@ function submit() {
   });
 }
 
+const viewportWidth = ref(typeof window === 'undefined' ? 1280 : window.innerWidth);
+function onResizeViewport() {
+  viewportWidth.value = window.innerWidth;
+}
+const isCompactFan = computed(() => viewportWidth.value <= 640);
+
 function fanAngle(index) {
   const count = fan.value.length || 1;
-  const stepDeg = count > 1 ? FAN_ARC_DEG / (count - 1) : 0;
-  return -FAN_ARC_DEG / 2 + index * stepDeg;
+  const arcDeg = isCompactFan.value ? 82 : FAN_ARC_DEG;
+  const stepDeg = count > 1 ? arcDeg / (count - 1) : 0;
+  return -arcDeg / 2 + index * stepDeg;
 }
 
 function fanStyle(index) {
   return {
     transform: `rotate(${fanAngle(index)}deg)`,
-    transformOrigin: FAN_PIVOT,
+    transformOrigin: isCompactFan.value ? '50% 210px' : FAN_PIVOT,
     zIndex: index,
   };
 }
@@ -1241,19 +1254,51 @@ function onFanKey(evt) {
 @media (max-width: 768px) {
   .ask-card,
   .draw-stage {
-    padding: 18px 16px;
+    padding: 16px 13px;
+    overflow: hidden;
+  }
+  .deck-mode-row {
+    grid-template-columns: 1fr;
+  }
+  .spread-grid {
+    grid-template-columns: 1fr;
+  }
+  .draw-topbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
   }
   .fan {
-    height: 250px;
+    width: 100%;
+    height: 220px;
+    overflow: hidden;
   }
   .card {
-    width: 60px;
-    height: 98px;
-    margin-left: -30px;
+    top: 26px;
+    width: 50px;
+    height: 82px;
+    margin-left: -25px;
   }
   .slots {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: 7px;
+  }
+  .slot-card {
+    height: 152px;
+  }
+  .mini-zh {
+    font-size: 13.5px;
+  }
+  .mini-en {
+    font-size: 9.5px;
+    word-break: break-word;
+  }
+  .draw-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .draw-actions button {
+    width: 100%;
   }
   .ir-grid {
     grid-template-columns: 1fr;
