@@ -170,7 +170,7 @@ onMounted(() => {
       <header class="pc-head">
         <div>
           <h2>个人中心 · 永久档案与数据管理</h2>
-          <p>所有档案、全景报告与收藏均持久存储在本机数据库，刷新或重启绝不丢失，支持随时导出备份。</p>
+          <p>已开启「本地数据库 + 浏览器防丢保险箱」双写自动同步：应用更新或云端重启后自动恢复，亦支持跨设备 JSON 导出导入。</p>
         </div>
         <button type="button" class="btn-solid" @click="openCreate">+ 新增个人 / 亲友档案</button>
       </header>

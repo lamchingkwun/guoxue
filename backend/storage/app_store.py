@@ -440,6 +440,39 @@ class AppPersistenceStore:
             )
             return cur.rowcount > 0
 
+    def adopt_legacy_default(self, client_id: str) -> int:
+        """For single-user localhost dev: adopt pre-isolation 'default' records into the browser's client_id."""
+        if not client_id or client_id == "default":
+            return 0
+        moved = 0
+        with self._connect() as conn:
+            has_primary = conn.execute(
+                "SELECT COUNT(*) FROM user_profiles WHERE client_id = ? AND is_primary = 1",
+                (client_id,),
+            ).fetchone()[0]
+            legacy_profiles = conn.execute(
+                "SELECT id FROM user_profiles WHERE client_id = 'default'"
+            ).fetchall()
+            if legacy_profiles:
+                if has_primary:
+                    conn.execute("UPDATE user_profiles SET is_primary = 0 WHERE client_id = 'default'")
+                cur = conn.execute(
+                    "UPDATE user_profiles SET client_id = ? WHERE client_id = 'default'",
+                    (client_id,),
+                )
+                moved += cur.rowcount
+            cur_c = conn.execute(
+                "UPDATE app_conversations SET client_id = ? WHERE client_id = 'default'",
+                (client_id,),
+            )
+            moved += cur_c.rowcount
+            cur_r = conn.execute(
+                "UPDATE generated_reports SET client_id = ? WHERE client_id = 'default'",
+                (client_id,),
+            )
+            moved += cur_r.rowcount
+        return moved
+
     # ------------------------------------------------------------------
     # Full JSON Backup Export & Import
     # ------------------------------------------------------------------

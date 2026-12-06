@@ -6,6 +6,8 @@ const STORAGE_KEY_PROFILE = 'suanmin_active_profile_v1';
 const STORAGE_KEY_PERSONA = 'suanmin_persona_v2';
 const STORAGE_KEY_ONBOARD = 'suanmin_onboarding_done_v2';
 const STORAGE_KEY_THEME = 'suanmin_theme_v1';
+const STORAGE_KEY_VAULT = 'suanmin_vault_v1';
+const STORAGE_KEY_GUIDE_COLLAPSED = 'suanmin_guide_collapsed_v1';
 
 function loadInitialTheme() {
   try {
@@ -123,8 +125,31 @@ export const useAgentStore = defineStore('agent', () => {
   const bookmarks = ref([]);
   const solarTerm = ref(null);
   const showOnboarding = ref(false);
+  const showGuideModal = ref(false);
+  const homeGuideCollapsed = ref(
+    (() => {
+      try {
+        return localStorage.getItem(STORAGE_KEY_GUIDE_COLLAPSED) === '1';
+      } catch {
+        return false;
+      }
+    })(),
+  );
   const moods = ref([]);
   const cities = ref([]);
+
+  function toggleHomeGuide() {
+    homeGuideCollapsed.value = !homeGuideCollapsed.value;
+    try {
+      localStorage.setItem(STORAGE_KEY_GUIDE_COLLAPSED, homeGuideCollapsed.value ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function openGuideModal() {
+    showGuideModal.value = true;
+  }
 
   watch(
     conversations,
@@ -196,6 +221,69 @@ export const useAgentStore = defineStore('agent', () => {
   const steps = computed(() => activeChat.value?.steps || createInitialSteps());
   const sessionSummary = computed(() => activeChat.value?.sessionSummary || null);
 
+  async function persistVaultSnapshot() {
+    try {
+      const data = await apiJson('/api/app/backup/export');
+      if (!data || data.schema !== 'suanmin_v2_backup') return;
+      const compact = {
+        schema: 'suanmin_v2_backup',
+        saved_at: Date.now(),
+        profiles: (data.profiles || []).slice(0, 30),
+        reports: (data.reports || []).slice(0, 12),
+        conversations: (data.conversations || []).slice(0, 20).map((c) => ({
+          ...c,
+          messages: (c.messages || []).slice(-25),
+        })),
+      };
+      localStorage.setItem(STORAGE_KEY_VAULT, JSON.stringify(compact));
+    } catch {
+      /* ignore storage quota or network errors */
+    }
+  }
+
+  async function rehydrateFromVaultIfNeeded() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_VAULT);
+      if (!raw) {
+        if (appProfiles.value.length > 0 || savedReports.value.length > 0) {
+          await persistVaultSnapshot();
+        }
+        return;
+      }
+      const vault = JSON.parse(raw);
+      if (!vault || vault.schema !== 'suanmin_v2_backup') return;
+
+      const remoteProfileIds = new Set(appProfiles.value.map((p) => p.id));
+      const remoteReportIds = new Set(savedReports.value.map((r) => r.id));
+      const remoteConvIds = new Set(conversations.value.filter((c) => c.messages.length > 0).map((c) => c.id));
+
+      const missingProfiles = (vault.profiles || []).filter((p) => p?.id && !remoteProfileIds.has(p.id));
+      const missingReports = (vault.reports || []).filter((r) => r?.id && !remoteReportIds.has(r.id));
+      const missingConvs = (vault.conversations || []).filter(
+        (c) => c?.id && (c.messages?.length || 0) > 0 && !remoteConvIds.has(c.id),
+      );
+
+      if (missingProfiles.length || missingReports.length || missingConvs.length) {
+        await apiJson('/api/app/backup/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schema: 'suanmin_v2_backup',
+            profiles: missingProfiles,
+            reports: missingReports,
+            conversations: missingConvs,
+          }),
+        });
+        await Promise.all([refreshAppData(), loadAppConversations()]);
+      }
+      if (appProfiles.value.length > 0 || savedReports.value.length > 0) {
+        await persistVaultSnapshot();
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   async function init() {
     await Promise.all([
       refreshHealth(),
@@ -208,6 +296,9 @@ export const useAgentStore = defineStore('agent', () => {
       refreshAppData(),
       loadAppConversations(),
     ]);
+
+    // Auto-restore browser durable vault if backend (e.g. Render Free container) was reset on redeploy
+    await rehydrateFromVaultIfNeeded();
 
     // Auto-hydrate backend session from permanent V2 primary profile first, then mockDb fallback
     if (appProfiles.value.length > 0) {
@@ -328,6 +419,7 @@ export const useAgentStore = defineStore('agent', () => {
           })),
         }),
       });
+      persistVaultSnapshot();
     } catch {
       /* ignore */
     }
@@ -346,6 +438,7 @@ export const useAgentStore = defineStore('agent', () => {
       /* ignore */
     }
     showOnboarding.value = false;
+    persistVaultSnapshot();
     return data.profile;
   }
 
@@ -354,6 +447,7 @@ export const useAgentStore = defineStore('agent', () => {
       method: 'POST',
     });
     appProfiles.value = data.profiles || [];
+    persistVaultSnapshot();
     return data.profile;
   }
 
@@ -377,6 +471,7 @@ export const useAgentStore = defineStore('agent', () => {
       method: 'DELETE',
     });
     appProfiles.value = data.profiles || [];
+    await persistVaultSnapshot();
   }
 
   async function toggleBookmark(msgId, nextState) {
@@ -394,6 +489,7 @@ export const useAgentStore = defineStore('agent', () => {
       const m = c.messages?.find((x) => x.id === msgId);
       if (m) m.bookmarked = Boolean(nextState);
     }
+    persistVaultSnapshot();
   }
 
   async function generateReportDirect(payload) {
@@ -403,6 +499,7 @@ export const useAgentStore = defineStore('agent', () => {
       body: JSON.stringify(payload),
     });
     savedReports.value = data.reports || [];
+    persistVaultSnapshot();
     return data.report;
   }
 
@@ -416,6 +513,7 @@ export const useAgentStore = defineStore('agent', () => {
       method: 'DELETE',
     });
     savedReports.value = data.reports || [];
+    await persistVaultSnapshot();
   }
 
   async function exportAppBackup() {
@@ -431,6 +529,7 @@ export const useAgentStore = defineStore('agent', () => {
     appProfiles.value = data.profiles || [];
     savedReports.value = data.reports || [];
     await loadAppConversations();
+    await persistVaultSnapshot();
     return data;
   }
 
@@ -582,6 +681,7 @@ export const useAgentStore = defineStore('agent', () => {
     await fetch(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
     await fetch(`/api/app/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
     conversations.value = conversations.value.filter((c) => c.id !== id);
+    persistVaultSnapshot();
     if (conversations.value.length === 0) {
       const nid = makeChatId();
       conversations.value.push({
@@ -1121,6 +1221,10 @@ export const useAgentStore = defineStore('agent', () => {
     bookmarks,
     solarTerm,
     showOnboarding,
+    showGuideModal,
+    homeGuideCollapsed,
+    toggleHomeGuide,
+    openGuideModal,
     moods,
     cities,
     messages,

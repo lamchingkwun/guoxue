@@ -15,6 +15,7 @@ import ReportStudio from './components/studios/ReportStudio.vue';
 import ProfileCenterStudio from './components/studios/ProfileCenterStudio.vue';
 import KnowledgeStudio from './components/studios/KnowledgeStudio.vue';
 import OnboardingWizard from './components/modals/OnboardingWizard.vue';
+import SiteGuideModal from './components/modals/SiteGuideModal.vue';
 import ChatRichCard from './components/chat/ChatRichCard.vue';
 
 const store = useAgentStore();
@@ -31,6 +32,7 @@ const {
   appProfiles,
   savedReports,
   showOnboarding,
+  showGuideModal,
   messages,
   steps,
   sessionSummary,
@@ -513,6 +515,19 @@ function onDrawerLinkClick(e) {
           <button
             type="button"
             class="theme-toggle-btn"
+            title="查看全站三步上手教程与八大模块使用说明"
+            @click="store.openGuideModal()"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9.6 9.3a2.6 2.6 0 0 1 4.8 1.3c0 1.7-2.4 2.1-2.4 3.4" stroke-linecap="round" />
+              <circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none" />
+            </svg>
+            <span>使用指南</span>
+          </button>
+          <button
+            type="button"
+            class="theme-toggle-btn"
             :title="theme === 'dark' ? '切换为日间宣纸模式' : '切换为玄夜墨玉暗黑模式'"
             @click="store.toggleTheme()"
           >
@@ -557,6 +572,7 @@ function onDrawerLinkClick(e) {
               @open-natal="activeView = 'natal'"
               @open-almanac="activeView = 'almanac'"
               @open-report="openReportWithTarget()"
+              @navigate="(v) => (v === 'report' ? openReportWithTarget() : onStudioNavClick(v))"
             />
 
             <NatalCompareStudio
@@ -1181,6 +1197,14 @@ function onDrawerLinkClick(e) {
       :open="showOnboarding"
       @close="showOnboarding = false"
       @completed="onOnboardingComplete"
+    />
+
+    <!-- Persistent Interactive Site Guide & Feature Walkthrough Modal -->
+    <SiteGuideModal
+      :open="showGuideModal"
+      :has-profile="appProfiles.length > 0"
+      @close="showGuideModal = false"
+      @navigate="(v) => (v === 'report' ? openReportWithTarget() : onStudioNavClick(v))"
     />
 
     <!-- Mobile Native Bottom Tab Bar (< 768px) -->

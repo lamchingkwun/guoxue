@@ -5,9 +5,9 @@ import { useAgentStore } from '../../stores/agent.js';
 import { charStyle, splitPillar } from '../../utils/wuxing.js';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
 
-const emit = defineEmits(['open-chat', 'open-natal', 'open-almanac', 'open-report']);
+const emit = defineEmits(['open-chat', 'open-natal', 'open-almanac', 'open-report', 'navigate']);
 const store = useAgentStore();
-const { sessionSummary, mockDb, appProfiles, solarTerm, moods } = storeToRefs(store);
+const { sessionSummary, mockDb, appProfiles, solarTerm, moods, homeGuideCollapsed } = storeToRefs(store);
 
 const selectedDate = ref(new Date().toISOString().slice(0, 10));
 const activeSystemTab = ref('bazi'); // 'bazi' | 'astro' | 'almanac' | 'weekly'
@@ -288,6 +288,59 @@ onMounted(() => {
           <span>下个节气：<strong>{{ solarTerm.next_term }}</strong>（{{ solarTerm.next_term_date?.slice(5) }}）</span>
         </div>
       </div>
+
+      <!-- Homepage Collapsible 3-Step Quick-Start Guide & Feature Map -->
+      <section class="home-guide" :class="{ collapsed: homeGuideCollapsed }">
+        <div class="hg-bar">
+          <div class="hg-title-row">
+            <span class="hg-badge">新手导览</span>
+            <strong>三步上手「国学命理」· 全站功能地图</strong>
+            <span v-if="homeGuideCollapsed" class="hg-mini-hint">一键排三盘、查大运流月流日、抽百签塔罗、50 篇典籍溯源对话</span>
+          </div>
+          <div class="hg-actions">
+            <button type="button" class="hg-link" @click="store.openGuideModal()">查看完整教程</button>
+            <button type="button" class="hg-toggle" @click="store.toggleHomeGuide()">
+              {{ homeGuideCollapsed ? '展开导览 ▾' : '收起 ▴' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="!homeGuideCollapsed" class="hg-body">
+          <div class="hg-steps">
+            <button type="button" class="hg-step" @click="emit('navigate', 'profile')">
+              <span class="hgs-n">1</span>
+              <div>
+                <strong>存一次主命盘 · 全站同步</strong>
+                <p>输入生辰自动排定八字、星盘与紫微，浏览器防丢保险箱自动同步保存。</p>
+              </div>
+            </button>
+            <button type="button" class="hg-step" @click="emit('navigate', 'fortune')">
+              <span class="hgs-n">2</span>
+              <div>
+                <strong>七大工作台 · 即点即推演</strong>
+                <p>大运流年流月流日、黄历择日、双人合盘、全景报告与国学百签/78张塔罗。</p>
+              </div>
+            </button>
+            <button type="button" class="hg-step" @click="emit('navigate', 'chat')">
+              <span class="hgs-n">3</span>
+              <div>
+                <strong>AI 典籍深读 · 出处可核验</strong>
+                <p>结合 50 篇古典原典以大白话拆解困惑，点击 [1] 脚标直达典籍原文。</p>
+              </div>
+            </button>
+          </div>
+          <div class="hg-pills">
+            <span class="hgp-lbl">直达模块：</span>
+            <button type="button" class="hgp-btn" @click="emit('navigate', 'natal')">三盘对照</button>
+            <button type="button" class="hgp-btn" @click="emit('navigate', 'fortune')">大运·流年·流月·流日</button>
+            <button type="button" class="hgp-btn" @click="emit('navigate', 'report')">全景年度报告</button>
+            <button type="button" class="hgp-btn" @click="emit('navigate', 'divination')">国学百签 / 塔罗 / 梅花</button>
+            <button type="button" class="hgp-btn" @click="emit('navigate', 'almanac')">黄历择日</button>
+            <button type="button" class="hgp-btn" @click="emit('navigate', 'synastry')">双人合盘</button>
+            <button type="button" class="hgp-btn" @click="emit('navigate', 'knowledge')">50 篇典籍库</button>
+          </div>
+        </div>
+      </section>
 
       <!-- 7-Day Date Ribbon + Weekly Toggle -->
       <div class="ribbon-bar">
@@ -1872,6 +1925,181 @@ onMounted(() => {
 .st-right {
   font-size: 12px;
   color: var(--ink-700);
+}
+
+/* Homepage Quick-Start Guide Strip */
+.home-guide {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.home-guide.collapsed {
+  padding: 9px 15px;
+}
+
+.hg-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hg-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--ink-900);
+}
+
+.hg-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--jade-100);
+  color: var(--jade-900);
+}
+
+.hg-mini-hint {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.hg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hg-link {
+  border: none;
+  background: transparent;
+  color: var(--jade-700);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.hg-link:hover {
+  text-decoration: underline;
+}
+
+.hg-toggle {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--ink-500);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.hg-toggle:hover {
+  border-color: var(--jade-700);
+  color: var(--ink-900);
+}
+
+.hg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hg-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.hg-step {
+  text-align: left;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 11px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.14s var(--ease-spring);
+}
+
+.hg-step:hover {
+  border-color: var(--jade-700);
+  transform: translateY(-1px);
+}
+
+.hgs-n {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--jade-900);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.hg-step strong {
+  display: block;
+  font-size: 12.8px;
+  color: var(--jade-950);
+  margin-bottom: 2px;
+}
+
+.hg-step p {
+  margin: 0;
+  font-size: 11.8px;
+  line-height: 1.5;
+  color: var(--ink-500);
+}
+
+.hg-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hgp-lbl {
+  font-size: 11.5px;
+  color: var(--ink-400);
+}
+
+.hgp-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-700);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.hgp-btn:hover {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+  color: var(--jade-950);
+}
+
+@media (max-width: 820px) {
+  .hg-steps {
+    grid-template-columns: 1fr;
+  }
 }
 
 .daily-skeleton {

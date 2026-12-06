@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import uuid
 from typing import Any, AsyncIterator
@@ -717,8 +718,16 @@ def _demo_charts() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
 _CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
+def _is_local_dev_request(request: Request | None) -> bool:
+    """True only for local loopback dev (never on Render cloud, never in pytest TestClient)."""
+    if request is None or os.getenv("RENDER"):
+        return False
+    host = (request.url.hostname or "").lower()
+    return host in {"127.0.0.1", "localhost", "::1"}
+
+
 def _client_id_from(request: Request | None) -> str:
-    if request is None:
+    if request is None or _is_local_dev_request(request):
         return "default"
     raw = (request.headers.get("X-Client-Id") or "").strip()
     return raw if _CLIENT_ID_RE.match(raw) else "default"
