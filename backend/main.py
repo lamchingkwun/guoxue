@@ -193,6 +193,7 @@ class MeihuaToolRequest(BaseModel):
 class OracleToolRequest(BaseModel):
     question: str | None = None
     seed: int | None = None
+    exclude_no: int | None = None
 
 
 class MoodCreateRequest(BaseModel):
@@ -626,6 +627,7 @@ async def studio_calc_fortune(req: FortuneToolRequest) -> dict[str, Any]:
                 bazi_chart=session.bazi_chart,
                 gender=gender_val,
                 target_year=req.target_year,
+                target_date=req.target_date,
             )
             session.last_fortune = bazi_fortune
         except (PreconditionError, ValueError) as exc:
@@ -879,7 +881,7 @@ async def studio_meihua(req: MeihuaToolRequest) -> dict[str, Any]:
 @app.post("/api/tools/oracle")
 async def studio_oracle(req: OracleToolRequest) -> dict[str, Any]:
     """Book of Classical Answers tactile reflection draw."""
-    return draw_oracle_answer(question=req.question, seed=req.seed)
+    return draw_oracle_answer(question=req.question, seed=req.seed, exclude_no=req.exclude_no)
 
 
 @app.post("/api/sessions/{session_id}/activate-profile")

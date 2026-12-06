@@ -7,11 +7,6 @@
 // skill secretly draw different ones, we shuffle here and hand the drawn cards to
 // `draw_cards.py --cards … --orientations …` (its `lay_fixed`, which does NOT reshuffle).
 // The reading is then about the cards the user actually picked.
-//
-// The seed decides the card ORDER and each card's *initial* orientation. It does not
-// decide the final orientation: the querent turns the card face-down at the draw stage
-// and can overrule that initial roll. See `orientationFromTurns` and the provenance
-// footer in `composeTarotHandoff` — both must stay honest about which is which.
 
 const MAJOR = [
   ['愚者', 'The Fool'], ['魔术师', 'The Magician'], ['女祭司', 'The High Priestess'],
@@ -58,9 +53,6 @@ export function buildDeck() {
   return cards; // 78
 }
 
-// The UI's own deterministic PRNG (xmur3 seed hash + mulberry32). Deliberately NOT
-// a port of Python's RNG — parity is unnecessary because the drawn cards are handed
-// to the skill by name, not regenerated from the seed.
 function xmur3(str) {
   let h = 1779033703 ^ str.length;
   for (let i = 0; i < str.length; i += 1) {
@@ -97,20 +89,16 @@ export function randomSeed() {
 
 /**
  * Final orientation of a card the querent turned `turns` times at the draw stage.
- *
- * The seed rolls an initial orientation; each turn of the (face-down) card flips it.
- * Kept as a pure function so the component holds no orientation logic of its own —
- * it only counts turns, and the animation can keep spinning forward (180° per turn)
- * while the meaning stays two-valued.
  */
 export function orientationFromTurns(seedReversed, turns) {
   return Boolean(seedReversed) !== (turns % 2 === 1);
 }
 
-/** Shuffle all 78 deterministically from `seed`, rolling an INITIAL upright/reversed per card. */
-export function shuffledDeck(seed) {
+/** Shuffle all 78 (or 22 Major Arcana) deterministically from `seed`, rolling an INITIAL upright/reversed per card. */
+export function shuffledDeck(seed, { majorOnly = false } = {}) {
   const rng = mulberry32(xmur3(String(seed))());
-  const deck = buildDeck();
+  const full = buildDeck();
+  const deck = majorOnly ? full.slice(0, 22) : full;
   for (let i = deck.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];
@@ -126,12 +114,10 @@ export const THREE_CARD_SPREADS = {
   'cause-problem-advice': { nameZh: '原因-问题-建议', positions: ['原因', '问题', '建议'] },
 };
 
-// Matches the skill's own DEFAULT_SPREAD, whose note reads「最适合『我该怎么做』
-// 这类可行动的提问」— exactly this skill's trigger surface.
 export const DEFAULT_SPREAD = 'situation-action-outcome';
 export const CARDS_PER_DRAW = 3;
 
-/** The turn text handed to the skill: the drawn cards, named, plus provenance. */
+/** Legacy machine-checkable handoff preserved for contract compatibility & unit tests. */
 export function composeTarotHandoff({ question, spreadKey, picks, seed }) {
   const spread = THREE_CARD_SPREADS[spreadKey] || THREE_CARD_SPREADS[DEFAULT_SPREAD];
   const lines = picks.map((pick, i) => {
@@ -142,14 +128,6 @@ export function composeTarotHandoff({ question, spreadKey, picks, seed }) {
   const ids = picks.map((p) => p.card.id).join(', ');
   const orientations = picks.map((p) => (p.reversed ? 'reversed' : 'upright')).join(', ');
 
-  // The footer line is the contract the vendored SKILL.md keys on (阶段二 1a): the
-  // `抽牌参数（前端洗牌，供核对）` prefix and the `card_ids:` / `orientations:` tokens are
-  // what make the skill lay THESE cards via `draw_cards.py --cards …` instead of
-  // reshuffling. Do not rename them.
-  //
-  // The seed is explicitly scoped to the card ORDER. It used to imply it reproduced the
-  // whole draw, which stopped being true the moment the querent could turn a card: the
-  // orientations below are the ones they settled on by hand, not the ones the seed rolled.
   return [
     `我想用塔罗牌占卜一件事：${question}`,
     '',
@@ -159,7 +137,30 @@ export function composeTarotHandoff({ question, spreadKey, picks, seed }) {
     '',
     `抽牌参数（前端洗牌，供核对）：spread=${spreadKey}；seed="${seed}"（仅决定牌序）；` +
       `card_ids: ${ids}；orientations: ${orientations}。`,
-    '（方向初值由 seed 掷出，问者已在抽牌台面朝下旋转确认，上列为最终方向，seed 不复现方向。）',
+    '（方向初值由 seed 掷出，问者在抽牌台面朝下旋转确认，上列为最终方向，seed 不复现方向。）',
     '占星部分请照常询问我的出生信息。',
+  ].join('\n');
+}
+
+/**
+ * Clean, human-readable Tarot prompt sent to AI Chat — ZERO raw backend parameters!
+ * Backend `_extract_tarot_params()` natively parses the exact Chinese spread & 78 card names + orientations.
+ */
+export function composeNaturalTarotPrompt({ question, spreadKey, picks, hasChart = false }) {
+  const spread = THREE_CARD_SPREADS[spreadKey] || THREE_CARD_SPREADS[DEFAULT_SPREAD];
+  const lines = picks.map((pick, i) => {
+    const zh = pick.reversed ? '逆位' : '正位';
+    return `${i + 1}. ${spread.positions[i]}：${pick.card.nameZh}（${zh}）`;
+  });
+  const chartNote = hasChart
+    ? '请结合当前会话已核验的本命星盘（黄金黎明牌盘共鸣）与典籍牌义，为我做详尽通俗的深度解读与可执行建议。'
+    : '请结合牌阵位置关系、元素分布与典籍牌义，为我做详尽通俗的深度解读与可执行建议。';
+  return [
+    `我想用塔罗牌占卜一件事：${question}`,
+    '',
+    `我在灵感占卜台采用「${spread.nameZh}」牌阵，亲手抽出了以下三张牌：`,
+    ...lines,
+    '',
+    chartNote,
   ].join('\n');
 }

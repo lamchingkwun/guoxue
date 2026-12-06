@@ -366,32 +366,93 @@ def _extract_activity(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+_TAROT_ZH_TO_ID: dict[str, str] = {
+    "愚者": "major-00", "魔术师": "major-01", "女祭司": "major-02", "皇后": "major-03",
+    "皇帝": "major-04", "教皇": "major-05", "恋人": "major-06", "战车": "major-07",
+    "力量": "major-08", "隐者": "major-09", "命运之轮": "major-10", "正义": "major-11",
+    "倒吊人": "major-12", "死神": "major-13", "节制": "major-14", "恶魔": "major-15",
+    "高塔": "major-16", "星星": "major-17", "月亮": "major-18", "太阳": "major-19",
+    "审判": "major-20", "世界": "major-21",
+}
+for _s_key, _s_zh in (("wands", "权杖"), ("cups", "圣杯"), ("swords", "宝剑"), ("pentacles", "星币")):
+    for _r_key, _r_zh in (
+        ("ace", "王牌"), ("02", "二"), ("03", "三"), ("04", "四"), ("05", "五"),
+        ("06", "六"), ("07", "七"), ("08", "八"), ("09", "九"), ("10", "十"),
+        ("page", "侍从"), ("knight", "骑士"), ("queen", "皇后"), ("king", "国王"),
+    ):
+        _TAROT_ZH_TO_ID[f"{_s_zh}{_r_zh}"] = f"{_s_key}-{_r_key}"
+
+# Longest card names first so e.g. '星币皇后' matches before '皇后'
+_TAROT_ZH_PATTERN = re.compile(
+    r"(" + "|".join(re.escape(k) for k in sorted(_TAROT_ZH_TO_ID, key=len, reverse=True)) + r")"
+    r"\s*(?:[（(]\s*)?(正位|逆位)(?:\s*[)）])?"
+)
+
+
 def _extract_tarot_params(text: str) -> tuple[list[str] | None, list[str] | None, str | None, str]:
-    cards = None
-    orientations = None
-    seed = None
+    cards: list[str] | None = None
+    orientations: list[str] | None = None
+    seed: str | None = None
     spread = "situation-action-outcome"
 
-    cm = re.search(r"card_ids?\s*[:=]\s*([a-z0-9,\-_]+)", text, re.IGNORECASE)
+    # 1. Explicit machine tokens (allow spaces after commas so legacy handoffs never truncate!)
+    cm = re.search(r"card_ids?\s*[:=]\s*([a-z0-9,\-_\s]+?)(?=[;；。\n]|$)", text, re.IGNORECASE)
     if cm:
-        cards = [c.strip() for c in cm.group(1).split(",") if c.strip()]
-    om = re.search(r"orientations?\s*[:=]\s*([a-z,]+)", text, re.IGNORECASE)
+        parsed = [c.strip().lower() for c in cm.group(1).split(",") if c.strip()]
+        if parsed:
+            cards = parsed
+    om = re.search(r"orientations?\s*[:=]\s*([a-z,\s]+?)(?=[;；。\n]|$)", text, re.IGNORECASE)
     if om:
-        orientations = [o.strip() for o in om.group(1).split(",") if o.strip()]
-    sm = re.search(r"seed\s*[:=]\s*([^\s,，。;；]+)", text, re.IGNORECASE)
+        parsed_o = [o.strip().lower() for o in om.group(1).split(",") if o.strip() in {"upright", "reversed"}]
+        if parsed_o:
+            orientations = parsed_o
+    sm = re.search(r"seed\s*[:=]\s*\"?([^\s,，。;；\"（(]+)\"?", text, re.IGNORECASE)
     if sm:
         seed = sm.group(1).strip()
 
-    if "过去" in text and "未来" in text:
+    # 2. Natural Chinese drawn-card parsing (e.g., "1. 过去：倒吊人（正位）")
+    if not cards:
+        zh_matches = _TAROT_ZH_PATTERN.findall(text)
+        if len(zh_matches) >= 3:
+            seen: set[str] = set()
+            c_list: list[str] = []
+            o_list: list[str] = []
+            for name_zh, orient_zh in zh_matches:
+                cid = _TAROT_ZH_TO_ID.get(name_zh)
+                if cid and cid not in seen:
+                    seen.add(cid)
+                    c_list.append(cid)
+                    o_list.append("reversed" if orient_zh == "逆位" else "upright")
+                if len(c_list) == 3:
+                    break
+            if len(c_list) == 3:
+                cards = c_list
+                orientations = o_list
+
+    # 3. Spread resolution: honor explicit spread ID or exact Chinese spread name FIRST
+    sp_m = re.search(
+        r"spread\s*[:=]\s*(situation-action-outcome|past-present-future|you-other-relationship|mind-body-spirit|cause-problem-advice|celtic-cross|zodiac-12)",
+        text,
+        re.IGNORECASE,
+    )
+    if sp_m:
+        spread = sp_m.group(1).lower()
+    elif "情境-行动-结果" in text:
+        spread = "situation-action-outcome"
+    elif "过去-现在-未来" in text or ("过去" in text and "未来" in text):
         spread = "past-present-future"
-    elif "关系" in text or "感情" in text or "恋爱" in text:
+    elif "你-对方-关系" in text:
         spread = "you-other-relationship"
+    elif "身-心-灵" in text or "身心灵" in text:
+        spread = "mind-body-spirit"
+    elif "原因-问题-建议" in text:
+        spread = "cause-problem-advice"
     elif "凯尔特" in text:
         spread = "celtic-cross"
     elif "十二宫" in text:
         spread = "zodiac-12"
-    elif "身心灵" in text:
-        spread = "mind-body-spirit"
+    elif "关系" in text or "感情" in text or "恋爱" in text:
+        spread = "you-other-relationship"
     elif "卡住" in text or "原因" in text:
         spread = "cause-problem-advice"
 
@@ -589,7 +650,10 @@ def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
     systems: list[KnowledgeSystem] = []
 
     # Check if user explicitly asks to DRAW tarot cards vs asking theory about a card
-    wants_tarot_draw = bool(re.search(r"(抽牌|抽三张|帮我抽|抽一张|起牌|card_id|seed=)", raw, re.IGNORECASE))
+    wants_tarot_draw = bool(
+        req.tarot_cards
+        or re.search(r"(抽牌|抽三张|帮我抽|抽一张|抽取了|亲手抽出|起牌|card_id|seed=)", raw, re.IGNORECASE)
+    )
 
     # Conceptual / classical knowledge Q&A (no birth date, no target date, not asking to draw/cast)
     is_theory_qa = bool(

@@ -7,16 +7,18 @@ import {
   DEFAULT_SPREAD,
   CARDS_PER_DRAW,
   randomSeed,
-  composeTarotHandoff,
+  composeNaturalTarotPrompt,
 } from '../../utils/tarotDeck.js';
+import { getTarotCardMeaning } from '../../utils/tarotMeanings.js';
 
-const FAN_COUNT = 33;
+const FAN_BATCH_SIZE = 39;
 const FAN_ARC_DEG = 116;
 const FAN_PIVOT = '50% 340px';
 const REVEAL_MS = 1050;
 
 const props = defineProps({
   initialQuestion: { type: String, default: '' },
+  hasChart: { type: Boolean, default: false },
 });
 const emit = defineEmits(['complete', 'cancel']);
 
@@ -28,9 +30,11 @@ const step = ref('ask'); // 'ask' | 'draw'
 const question = ref('');
 const seedInput = ref('');
 const showSeed = ref(false);
+const deckMode = ref('full78'); // 'full78' | 'major22'
+const deckHalf = ref(0); // 0 = cards 1..39, 1 = cards 40..78
 const spreadKey = ref(DEFAULT_SPREAD);
 const seed = ref('');
-const fan = ref([]);
+const fullShuffled = ref([]);
 const picks = reactive([]);
 
 const pending = ref(null);
@@ -49,54 +53,35 @@ const QUICK_QUESTIONS = [
   '未来三个月，我最值得聚焦投入的事情是什么？',
 ];
 
-const MAJOR_MEANINGS = {
-  'major-00': { kw: '全新启程 · 轻装探索', up: '放下过度预设，以开放好奇的心态勇敢尝试新可能。', rev: '留意冲动盲目或过度担忧，先做好最小风险试错。' },
-  'major-01': { kw: '资源就位 · 主动显化', up: '你手头已具备所需能力与条件，现在正是集中意志落地执行之时。', rev: '谨防能量分散、迟疑观望或忽略基础细节。' },
-  'major-02': { kw: '静心直觉 · 洞察未显', up: '答案藏在安静倾听与敏锐直觉里，不必急着对外表态。', rev: '别压抑真实感受或被表面噪音带偏，留出独处消化空间。' },
-  'major-03': { kw: '丰盛滋养 · 创造生长', up: '利于滋养身心、打磨作品与营造温润的人际氛围。', rev: '注意避免过度照顾他人而透支自己，或陷入拖延享乐。' },
-  'major-04': { kw: '秩序架构 · 稳健掌舵', up: '建立清晰规则、边界与长期规划，用结构化执行稳住大局。', rev: '警惕控制欲过强或固执僵化，适当留出弹性空间。' },
-  'major-05': { kw: '典籍传承 · 经验借力', up: '向资深前辈、规范体系或经典方法请教能少走弯路。', rev: '敢于跳出陈旧框框，检验那些已不再适配当下的旧习惯。' },
-  'major-06': { kw: '价值抉择 · 真诚共振', up: '面对选择时忠于内心真实价值观，关系重在彼此坦诚。', rev: '觉察摇摆回避或讨好妥协，先厘清自己真正想要什么。' },
-  'major-07': { kw: '聚焦推进 · 破浪前行', up: '把分散的精力收束到一个清晰目标上，果断推进即可突破。', rev: '先校准方向再加速，避免情绪硬冲导致方向偏离。' },
-  'major-08': { kw: '以柔克刚 · 内在定力', up: '真正的影响力来自温和而坚定的耐心，而非强硬对抗。', rev: '先接纳当下的疲惫与自我怀疑，重拾对自身韧性的信任。' },
-  'major-09': { kw: '沉淀独行 · 复盘寻光', up: '放慢脚步向内复盘，一段高质量的安静思考比盲目社交更有用。', rev: '避免过度封闭孤立，梳理清楚后适时向信任的人敞开交流。' },
-  'major-10': { kw: '周期流转 · 顺势借力', up: '外部节点正在转动，敏锐接住变化中的新机遇。', rev: '遇阻时不必硬扛周期波动，顺势微调节奏静待回暖。' },
-  'major-11': { kw: '客观权衡 · 因果明晰', up: '用事实与公平原则做判断，权责分明最能保护彼此。', rev: '留意主观偏见或逃避现实账单，如实面对问题即解局之始。' },
-  'major-12': { kw: '换位停顿 · 视角翻转', up: '暂时的停滞并非倒退，换个角度看待反而能豁然开朗。', rev: '不再无谓消耗等待，是时候结束僵局、主动选择松手或转向。' },
-  'major-13': { kw: '辞旧迎新 · 深度蜕变', up: '主动结束不再滋养你的旧阶段，为新生长腾出空间。', rev: '察觉对旧习惯或旧关系的执念，温柔允许变化发生。' },
-  'major-14': { kw: '中庸调和 · 细水长流', up: '兼顾多方需求、保持生活与工作节律平衡，循序渐进最稳妥。', rev: '注意急躁失衡或用力过猛，先找回日常作息与情绪稳态。' },
-  'major-15': { kw: '觉察束缚 · 看清执念', up: '直面让你焦虑上瘾或感到被绑架的条件，看清就已松绑一半。', rev: '正在挣脱旧有束缚或不当依赖，重夺自主选择权。' },
-  'major-16': { kw: '破除幻象 · 推倒重建', up: '突发变化往往是在震碎原本就不稳固的旧结构，之后反而更轻盈。', rev: '与其被动拖到临界点，不如主动有序地做局部重构。' },
-  'major-17': { kw: '微光希望 · 身心疗愈', up: '经历波折后的清朗回暖期，保持真诚信念与长远耐心。', rev: '别因短期疲惫怀疑长远愿景，先从小小的日常滋养做起。' },
-  'major-18': { kw: '拨云见月 · 穿越迷雾', up: '信息尚未完全明朗，先收集事实、觉察潜意识焦虑，不必仓促下结论。', rev: '迷雾正在散开，隐藏的细节浮出水面，直面真相即得安心。' },
-  'major-19': { kw: '明朗坦荡 · 喜悦绽放', up: '能量充沛清晰，适合大方展示成果、坦诚交流与享受当下。', rev: '别因过度挑剔忽略已有收获，允许自己轻松一点。' },
-  'major-20': { kw: '阶段觉醒 · 响亮回应', up: '迎来重要复盘与跃升节点，放下过往包袱迈向更高阶自我。', rev: '别陷入反复自责，宽容过去才能听见内心的召唤。' },
-  'major-21': { kw: '圆满收官 · 步入新章', up: '一段周期趋于成熟整合，庆祝完成并稳步开启下一程。', rev: '距圆满只差最后收尾，补齐关键一环再宣告结案。' },
-};
-
-const SUIT_MEANINGS = {
-  wands: { el: '火元素 · 行动与热忱', up: '代表主动推进、创意表达与破局冲劲，适合大胆行动并把想法点燃。', rev: '提醒校准节奏，避免精力过耗、三分钟热度或急躁冲突。' },
-  cups: { el: '水元素 · 情感与共鸣', up: '指向情绪流动、真诚连接、审美滋养与内在直觉的回应。', rev: '提醒关照自身情绪边界，别压抑委屈或过度沉溺情绪想象。' },
-  swords: { el: '风元素 · 思辨与决断', up: '代表清晰逻辑、果断沟通与切中要害的洞察力，宜理性梳理。', rev: '留意过度脑内反刍、言辞锋利或因顾虑太多而迟疑。' },
-  pentacles: { el: '土元素 · 务实与沉淀', up: '关注现实落地、技能积累、财务秩序与看得见的长期复利。', rev: '提醒核对现实资源与投入产出比，避免僵化守旧或忽视身心基础。' },
+const SUIT_EL_LABEL = {
+  wands: '小阿卡纳 · 权杖（火）',
+  cups: '小阿卡纳 · 圣杯（水）',
+  swords: '小阿卡纳 · 宝剑（风）',
+  pentacles: '小阿卡纳 · 星币（土）',
 };
 
 function cardBrief(pick) {
   const id = pick.card.id || '';
-  if (MAJOR_MEANINGS[id]) {
-    const m = MAJOR_MEANINGS[id];
-    return {
-      tag: `大阿卡纳 · ${m.kw}`,
-      text: pick.reversed ? m.rev : m.up,
-    };
-  }
-  const suitKey = id.split('-')[0];
-  const s = SUIT_MEANINGS[suitKey] || SUIT_MEANINGS.wands;
+  const m = getTarotCardMeaning(id, pick.reversed);
+  const prefix = id.startsWith('major-') ? '大阿卡纳' : (SUIT_EL_LABEL[id.split('-')[0]] || '小阿卡纳');
   return {
-    tag: `小阿卡纳 · ${s.el}`,
-    text: pick.reversed ? s.rev : s.up,
+    tag: `${prefix} · ${m.kw}`,
+    text: m.summary,
   };
 }
+
+const fan = computed(() => {
+  if (deckMode.value === 'major22') return fullShuffled.value;
+  const start = deckHalf.value * FAN_BATCH_SIZE;
+  return fullShuffled.value.slice(start, start + FAN_BATCH_SIZE);
+});
+
+const deckSummaryLabel = computed(() => {
+  if (deckMode.value === 'major22') return '22 张大阿卡纳 · 全部展开';
+  return deckHalf.value === 0
+    ? '完整 78 张韦特全牌 · 上叠（1–39 张）'
+    : '完整 78 张韦特全牌 · 下叠（40–78 张）';
+});
 
 const spread = computed(() => THREE_CARD_SPREADS[spreadKey.value]);
 const done = computed(() => picks.length === CARDS_PER_DRAW);
@@ -124,20 +109,27 @@ onUnmounted(() => {
 
 function buildFan() {
   seed.value = seedInput.value.trim() || randomSeed();
-  fan.value = shuffledDeck(seed.value)
-    .slice(0, FAN_COUNT)
-    .map(({ card, reversed }) => ({ card, reversed, taken: false }));
+  deckHalf.value = 0;
+  fullShuffled.value = shuffledDeck(seed.value, { majorOnly: deckMode.value === 'major22' }).map(
+    ({ card, reversed }) => ({ card, reversed, taken: false }),
+  );
   picks.length = 0;
   clearTimeout(revealTimer);
   pending.value = null;
   phase.value = 'orienting';
 }
 
+function toggleDeckHalf() {
+  if (deckMode.value !== 'full78') return;
+  deckHalf.value = deckHalf.value === 0 ? 1 : 0;
+  announce.value = deckHalf.value === 0 ? '已切至完整 78 张牌组的上叠（第 1–39 张）。' : '已切至完整 78 张牌组的下叠（第 40–78 张）。';
+}
+
 function beginDraw() {
   if (!question.value.trim()) return;
   buildFan();
   step.value = 'draw';
-  announce.value = `请从 ${FAN_COUNT} 张牌中凭直觉点选三张。`;
+  announce.value = `已从${deckMode.value === 'major22' ? ' 22 张大阿卡纳' : '完整 78 张韦特牌组'}洗匀开牌，请凭直觉点选三张。`;
 }
 
 function backToAsk() {
@@ -214,11 +206,11 @@ function reset() {
 function submit() {
   if (!done.value) return;
   emit('complete', {
-    text: composeTarotHandoff({
+    text: composeNaturalTarotPrompt({
       question: question.value.trim(),
       spreadKey: spreadKey.value,
       picks: picks.map((p) => ({ card: p.card, reversed: p.reversed })),
-      seed: seed.value,
+      hasChart: props.hasChart,
     }),
   });
 }
@@ -313,6 +305,31 @@ function onFanKey(evt) {
         </div>
       </div>
 
+      <!-- Deck Mode Selector (Full 78 vs 22 Major Arcana) -->
+      <div class="deck-mode-section">
+        <span class="sec-lbl">选择韦特塔罗牌组</span>
+        <div class="deck-mode-row">
+          <button
+            type="button"
+            class="deck-mode-btn"
+            :class="{ active: deckMode === 'full78' }"
+            @click="deckMode = 'full78'"
+          >
+            <strong>完整 78 张韦特全牌</strong>
+            <span>22 张大阿卡纳 + 56 张四元素小阿卡纳 · 细节最丰富</span>
+          </button>
+          <button
+            type="button"
+            class="deck-mode-btn"
+            :class="{ active: deckMode === 'major22' }"
+            @click="deckMode = 'major22'"
+          >
+            <strong>仅 22 张大阿卡纳</strong>
+            <span>聚焦人生转折与宏观核心议题 · 一次全展</span>
+          </button>
+        </div>
+      </div>
+
       <!-- Collapsible Optional Seed / Ritual Imprint -->
       <div class="seed-wrap">
         <button type="button" class="seed-toggle" @click="showSeed = !showSeed">
@@ -349,12 +366,20 @@ function onFanKey(evt) {
         <div class="draw-prompt">
           <strong>「{{ question }}」</strong>
           <span class="dp-meta">
-            {{ spread.nameZh }} ·
+            {{ spread.nameZh }} · {{ deckSummaryLabel }} ·
             <template v-if="pending">旋转决定方向后点击揭晓（{{ picks.length }}/{{ CARDS_PER_DRAW }}）</template>
             <template v-else-if="!done">请凭第一直觉点选第 {{ picks.length + 1 }} 张牌（{{ picks.length }}/{{ CARDS_PER_DRAW }}）</template>
             <template v-else>三张牌已全部揭晓</template>
           </span>
         </div>
+        <button
+          v-if="!done && deckMode === 'full78'"
+          type="button"
+          class="cut-deck-btn"
+          @click="toggleDeckHalf"
+        >
+          {{ deckHalf === 0 ? '切牌换下叠（40–78）' : '切回上叠（1–39）' }}
+        </button>
       </div>
       <p class="sr-live" aria-live="polite">{{ announce }}</p>
 
@@ -652,6 +677,66 @@ function onFanKey(evt) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.deck-mode-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deck-mode-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.deck-mode-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  border-radius: 12px;
+  padding: 10px 14px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.deck-mode-btn strong {
+  font-size: 13px;
+  color: var(--ink-900);
+}
+
+.deck-mode-btn span {
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+.deck-mode-btn.active {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+}
+
+.deck-mode-btn.active strong {
+  color: var(--jade-950);
+}
+
+.cut-deck-btn {
+  border: 1px solid var(--jade-700);
+  background: var(--jade-50);
+  color: var(--jade-950);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cut-deck-btn:hover {
+  background: var(--jade-100);
 }
 
 .seed-toggle {

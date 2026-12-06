@@ -28,6 +28,8 @@ BOOK_TITLE_MAP: dict[str, tuple[str, str]] = {
     "wuxing-tables.md": ("《五行干支十神藏干基础表》", "WXTB"),
     "liushi-jiazi-nayin.md": ("《六十甲子纳音与日柱论命全典》", "LXJZ"),
     "shishen-geju-shensha.md": ("《十神心性、格局成败与常用神煞全典》", "SSGS"),
+    "ziwei-doushu-classics.md": ("《紫微斗数全书·十四主星十二宫与四化辑要》", "ZWDS"),
+    "liunian-liuyue-liuri-hepan.md": ("《子平岁运四维联动与合盘法度》", "SYYH"),
     "diaohou-yongshen.md": ("《穷通宝典·子平真诠·滴天髓调候用神汇编》", "DHYS"),
     "ganzhi-shishen.md": ("《干支十神与刑冲合害汇编》", "GZSS"),
     # Huangli folklore
@@ -54,6 +56,7 @@ BOOK_TITLE_MAP: dict[str, tuple[str, str]] = {
     "axes-angles.md": ("《西洋占星·四轴上升天顶解读》", "AXES"),
     "dignities.md": ("《西洋占星·必然尊贵与偶然尊贵》", "DIGN"),
     "transits.md": ("《西洋占星·行运盘推演法则》", "TRNS"),
+    "lunar-returns-eclipses.md": ("《西洋占星·月返流月、新满月与日月蚀推运法度》", "LREC"),
     "progressions-solar-arc.md": ("《西洋占星·太阳弧与次限推运》", "SLAR"),
     "synastry.md": ("《西洋占星·比较盘与组合盘》", "SYNS"),
     "schools.md": ("《西洋占星/塔罗学派流派分歧录》", "SCHL"),

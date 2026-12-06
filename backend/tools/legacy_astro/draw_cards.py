@@ -98,7 +98,7 @@ def lay_fixed(spread: str, card_ids: list[str], orientations: list[str]) -> dict
         "allow_reversed": True,
         "deck_fingerprint": deck_fingerprint(),
         "cards": drawn,
-        "disclosure": ("这三张牌由问者本人在抽牌台亲手抽出，本脚本未再洗牌。"
+        "disclosure": ("这三张牌由问者本人在抽牌台亲手抽出，系统严格沿用牌面未再洗牌。"
                        "牌是供你思考的镜子，不是命运的信道。"),
     }
 

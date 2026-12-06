@@ -89,7 +89,11 @@ function cancelHold() {
 }
 
 async function revealOracle() {
-  oracleCard.value = await store.drawOracleDirect({ question: oracleQuestion.value });
+  const prevNo = oracleCard.value?.card_no || null;
+  oracleCard.value = await store.drawOracleDirect({
+    question: oracleQuestion.value,
+    ...(prevNo ? { exclude_no: prevNo } : {}),
+  });
   holdProgress.value = 0;
 }
 
@@ -150,6 +154,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
       <!-- TAB 1: Tarot Draw Stage -->
       <div v-if="activeTab === 'tarot'" class="tarot-embed">
         <TarotDrawStage
+          :has-chart="Boolean(store.sessionSummary?.has_profile)"
           @complete="(payload) => emit('tarot-complete', payload)"
           @cancel="activeTab = 'meihua'"
         />
@@ -260,8 +265,8 @@ const HOLD_CIRC = 2 * Math.PI * 58;
       <!-- TAB 3: Book of Classical Answers (Tactile Hold Ritual) -->
       <section v-else class="panel-card oracle-stage">
         <div class="oracle-intro">
-          <h3>典籍答案之书</h3>
-          <p>默念眼前的一个困惑，按住下方印记静待光环合拢，从《周易》与国学典籍中抽取一句当下指引。</p>
+          <h3>典籍答案之书 · 国学百签</h3>
+          <p>收录《周易》完整六十四卦与三十六则儒道医命经典（共 100 签）。默念心中困惑，按住印记抽取当下指引。</p>
         </div>
 
         <input
@@ -313,8 +318,12 @@ const HOLD_CIRC = 2 * Math.PI * 58;
         <div v-else class="oracle-result">
           <div class="oracle-card-face">
             <div class="oc-top">
-              <span class="oc-theme">{{ oracleCard.theme }}</span>
-              <span class="oc-no">第 {{ oracleCard.card_no }} / {{ oracleCard.total_cards }} 签</span>
+              <div class="oc-badges">
+                <span class="oc-theme">{{ oracleCard.theme }}</span>
+                <span v-if="oracleCard.grade" class="oc-grade">{{ oracleCard.grade }}</span>
+                <span v-if="oracleCard.category" class="oc-cat">{{ oracleCard.category }}</span>
+              </div>
+              <span class="oc-no">国学百签 · 第 {{ oracleCard.card_no }} / {{ oracleCard.total_cards }} 签</span>
             </div>
             <blockquote class="oc-quote">「{{ oracleCard.quote }}」</blockquote>
             <div class="oc-source">—— {{ oracleCard.source }}</div>
@@ -692,7 +701,33 @@ const HOLD_CIRC = 2 * Math.PI * 58;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 16px;
+}
+
+.oc-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.oc-grade {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--amber-700);
+  background: var(--amber-100);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.oc-cat {
+  font-size: 11.5px;
+  color: var(--ink-500);
+  background: var(--bg-subtle);
+  padding: 2px 9px;
+  border-radius: 999px;
 }
 
 .oc-theme {
