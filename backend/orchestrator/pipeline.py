@@ -1,0 +1,1212 @@
+"""Six-Step Workflow Orchestrator (Python 流程编排引擎).
+
+Implements the exact six-step architecture shared by Web UI and 120-question eval:
+  Step 1: 核对信息 — Intent recognition, slot validation, missing-field prompt,
+          medical/investment/legal guardrails, prompt-injection defense.
+  Step 2: 安排步骤 — Ontology planner: reuse verified natal chart or auto pre-fill
+          before Dayun/Transit/Zeri; separate read-only vs staged mock writes.
+  Step 3: 按规则计算 — Parallel read-only tools with independent timeouts;
+          partial failure preserves completed reliable results.
+  Step 4: 检索资料 — System-routed Hybrid RAG (BM25 + Semantic + RRF) with
+          calibrated insufficient-evidence thresholding.
+  Step 5: 核验解读 — Draft synthesis + programmatic fact/citation verification;
+          at most ONE targeted auto-correction on mismatch.
+  Step 6: 生成回复 — Verifiable citation formatting, cross-system divergence,
+          cultural disclaimer, and two-step mock write confirmation card.
+
+Supports 4 RunModes for controlled baseline & ablation evaluation:
+  - FULL_AGENT
+  - PURE_LLM
+  - NO_CALC_TOOLS
+  - NO_ONTOLOGY_RAG
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+import uuid
+from typing import Any, Awaitable, Callable
+
+from backend.config import Settings
+from backend.llm.client import LLMClient
+from backend.llm.prompts import build_correction_messages, build_generation_messages
+from backend.ontology.guardrails import (
+    BOUNDARY_DISCLAIMER,
+    detect_unsupported_system,
+    evaluate_guardrails,
+)
+from backend.ontology.rules import parse_user_request
+from backend.ontology.schemas import (
+    CitationChunk,
+    KnowledgeSystem,
+    MockWriteType,
+    PendingWriteAction,
+    RunMode,
+    SessionState,
+    StepTrace,
+    TaskIntent,
+    TokenUsage,
+    ToolCallRecord,
+    TurnResponse,
+    VerificationReport,
+)
+from backend.orchestrator.planner import ExecutionPlan, build_execution_plan
+from backend.orchestrator.state import SessionStateStore
+from backend.orchestrator.verifier import verify_draft_reply
+from backend.rag.retriever import HybridKnowledgeBase
+from backend.storage.mock_db import MockTestDB
+from backend.storage.trace_logger import TraceLogger
+from backend.tools.almanac_tool import query_almanac
+from backend.tools.astro_tool import calc_astrology
+from backend.tools.bazi_tool import calc_bazi
+from backend.tools.fortune_tool import calc_astro_fortune, calc_bazi_fortune
+from backend.tools.knowledge_tool import search_knowledge
+from backend.tools.mock_write_tools import MockWriteGate, UnauthorizedWriteError
+from backend.tools.tarot_tool import draw_tarot
+
+EventCallback = Callable[[dict[str, Any]], Awaitable[None]]
+
+INTENT_LABELS_ZH: dict[str, str] = {
+    "bazi_natal": "八字排盘",
+    "bazi_fortune": "大运流年",
+    "astro_natal": "占星本命盘",
+    "astro_transit": "占星行运",
+    "almanac_zeri": "黄历择日",
+    "tarot_draw": "塔罗抽牌",
+    "cross_system": "跨体系对照",
+    "knowledge_qa": "典籍问答",
+    "confirm_action": "确认保存",
+    "cancel_action": "取消保存",
+}
+
+TOOL_LABELS_ZH: dict[str, str] = {
+    "calc_bazi": "八字排盘推算",
+    "calc_astrology": "西洋星盘计算",
+    "calc_bazi_fortune": "大运流年推演",
+    "calc_astro_fortune": "行运星象推演",
+    "query_almanac": "黄历宜忌与冲突核查",
+    "draw_tarot": "塔罗牌阵与对应桥",
+    "search_knowledge": "领域典籍检索",
+    "mock_save_profile": "保存命盘档案",
+    "mock_save_divination_record": "保存占卜记录",
+    "mock_create_almanac_reminder": "创建择日提醒",
+}
+
+
+def _summarize_tool_finding(rec: ToolCallRecord) -> str:
+    if rec.is_error:
+        return "已降级跳过，保留其余可靠结果"
+    out = rec.output or {}
+    if rec.tool_name == "calc_bazi":
+        b = out.get("bazi") or {}
+        return f"四柱 {b.get('year', '')} · {b.get('month', '')} · {b.get('day', '')} · {b.get('time') or '未知'}"
+    if rec.tool_name == "calc_astrology":
+        s = out.get("summary") or {}
+        asc = f" · 上升{s['asc_sign']}" if s.get("asc_sign") else ""
+        return f"太阳{s.get('sun_sign', '')} · 月亮{s.get('moon_sign', '')}{asc}"
+    if rec.tool_name == "calc_bazi_fortune":
+        ad = (out.get("active_dayun") or {}).get("ganzhi") or "起运前"
+        ln = (out.get("liunian") or {}).get("ganzhi") or ""
+        return f"{out.get('direction', '')} · 大运{ad} · 流年{ln}"
+    if rec.tool_name == "calc_astro_fortune":
+        return f"检出 {len(out.get('heavy_aspects') or [])} 个重点行运相位"
+    if rec.tool_name == "query_almanac":
+        alm = out.get("almanac") or {}
+        asm = out.get("assessment") or {}
+        return f"{alm.get('solar', '')} · {asm.get('verdict', '')} · 冲{(alm.get('chong') or {}).get('zodiac', '')}"
+    if rec.tool_name == "draw_tarot":
+        cards = (out.get("spread") or {}).get("cards") or []
+        return "、".join(f"{c['name_zh']}({c['orientation']})" for c in cards[:3])
+    if rec.tool_name == "search_knowledge":
+        cnt = out.get("hit_count", 0)
+        return f"命中 {cnt} 处典籍依据" if cnt else "未命中直接依据"
+    return "已完成"
+
+
+def _add_usage(a: TokenUsage, b: TokenUsage) -> TokenUsage:
+    return TokenUsage(
+        prompt_tokens=a.prompt_tokens + b.prompt_tokens,
+        completion_tokens=a.completion_tokens + b.completion_tokens,
+        total_tokens=a.total_tokens + b.total_tokens,
+        estimated_cost_usd=round(a.estimated_cost_usd + b.estimated_cost_usd, 6),
+        llm_calls=a.llm_calls + b.llm_calls,
+        model=b.model or a.model,
+    )
+
+
+class SixStepOrchestrator:
+    """Core domain agent orchestrator."""
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        kb: HybridKnowledgeBase,
+        mock_db: MockTestDB,
+        state_store: SessionStateStore,
+        llm: LLMClient,
+        trace_logger: TraceLogger | None = None,
+    ) -> None:
+        self.settings = settings
+        self.kb = kb
+        self.mock_db = mock_db
+        self.write_gate = MockWriteGate(mock_db)
+        self.state_store = state_store
+        self.llm = llm
+        self.trace_logger = trace_logger
+
+    async def _emit(self, cb: EventCallback | None, event: dict[str, Any]) -> None:
+        if cb is not None:
+            await cb(event)
+
+    async def run_turn(
+        self,
+        *,
+        session_id: str,
+        user_text: str,
+        run_mode: RunMode = RunMode.FULL_AGENT,
+        provider: dict[str, Any] | None = None,
+        fault_injection: dict[str, Any] | None = None,
+        on_event: EventCallback | None = None,
+        question_id: str | None = None,
+        hard_timeout_seconds: float | None = None,
+        reading_style: str = "plain",
+    ) -> TurnResponse:
+        """Execute one turn (no artificial timeout unless explicitly configured > 0)."""
+        timeout = (
+            hard_timeout_seconds
+            if hard_timeout_seconds is not None
+            else self.settings.turn_hard_timeout_seconds
+        )
+        turn_id = f"turn-{uuid.uuid4().hex[:10]}"
+        t0 = time.perf_counter()
+
+        coro = self._run_turn_inner(
+            session_id=session_id,
+            turn_id=turn_id,
+            user_text=user_text,
+            run_mode=run_mode,
+            provider=provider,
+            fault_injection=fault_injection or {},
+            on_event=on_event,
+            t0=t0,
+            reading_style=reading_style,
+        )
+        try:
+            if timeout and timeout > 0:
+                resp = await asyncio.wait_for(coro, timeout=timeout)
+            else:
+                resp = await coro
+        except asyncio.TimeoutError:
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            session = self.state_store.get_or_create(session_id)
+            resp = TurnResponse(
+                session_id=session_id,
+                turn_id=turn_id,
+                run_mode=run_mode,
+                reply="本次响应等待超时，已中止，请重试或换更简短的问题。",
+                timed_out=True,
+                duration_ms=elapsed,
+                warnings=["单题超时触发"],
+                session_summary=self.state_store.summarize(session),
+            )
+
+        if self.trace_logger is not None:
+            self.trace_logger.record(
+                user_input=user_text,
+                response=resp,
+                question_id=question_id,
+            )
+        return resp
+
+    async def _run_turn_inner(
+        self,
+        *,
+        session_id: str,
+        turn_id: str,
+        user_text: str,
+        run_mode: RunMode,
+        provider: dict[str, Any] | None,
+        fault_injection: dict[str, Any],
+        on_event: EventCallback | None,
+        t0: float,
+        reading_style: str = "plain",
+    ) -> TurnResponse:
+        session = self.state_store.get_or_create(session_id)
+        steps: list[StepTrace] = [
+            StepTrace(step_no=1, key="check_info", title="核对信息"),
+            StepTrace(step_no=2, key="plan_steps", title="安排步骤"),
+            StepTrace(step_no=3, key="calc_rules", title="按规则计算"),
+            StepTrace(step_no=4, key="retrieve_docs", title="检索资料"),
+            StepTrace(step_no=5, key="verify_interpret", title="核验解读"),
+            StepTrace(step_no=6, key="generate_reply", title="生成回复"),
+        ]
+        tool_calls: list[ToolCallRecord] = []
+        warnings: list[str] = []
+        usage = TokenUsage()
+
+        async def update_step(
+            idx: int,
+            status: str,
+            summary: str = "",
+            duration_ms: float = 0.0,
+            details: dict[str, Any] | None = None,
+        ) -> None:
+            s = steps[idx]
+            s.status = status  # type: ignore[assignment]
+            s.summary = summary
+            s.duration_ms = round(duration_ms, 2)
+            if details is not None:
+                s.details = details
+            await self._emit(on_event, {"type": "step_update", "step": s.model_dump()})
+
+        # ======================================================================
+        # PURE LLM BASELINE MODE (Group A)
+        # ======================================================================
+        if run_mode == RunMode.PURE_LLM:
+            for i in range(5):
+                steps[i].status = "skipped"
+                steps[i].summary = "纯大模型基线模式跳过"
+            s6_t = time.perf_counter()
+            msgs = build_generation_messages(
+                user_text=user_text,
+                history=session.history,
+                facts={},
+                citations=[],
+                warnings=[],
+                insufficient_evidence=False,
+                run_mode=RunMode.PURE_LLM,
+            )
+            reply, u = await self._call_llm_or_offline(
+                messages=msgs,
+                provider=provider,
+                user_text=user_text,
+                facts={},
+                citations=[],
+                warnings=[],
+                insufficient_evidence=False,
+                run_mode=RunMode.PURE_LLM,
+            )
+            usage = _add_usage(usage, u)
+            await update_step(5, "done", "纯大模型直接生成", (time.perf_counter() - s6_t) * 1000.0)
+            self._append_history(session, user_text, reply)
+            await self._emit(on_event, {"type": "assistant_delta", "text": reply})
+            return TurnResponse(
+                session_id=session_id,
+                turn_id=turn_id,
+                run_mode=run_mode,
+                reply=reply,
+                steps=steps,
+                usage=usage,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                session_summary=self.state_store.summarize(session),
+            )
+
+        # ======================================================================
+        # STEP 1: 核对信息 (Guardrails + Slot Extraction + Missing Info Gate)
+        # ======================================================================
+        s1_t = time.perf_counter()
+        await update_step(0, "running", "正在识别意图与核对安全边界…")
+
+        guard = (
+            evaluate_guardrails(user_text)
+            if run_mode != RunMode.NO_ONTOLOGY_RAG
+            else evaluate_guardrails("")  # disabled in no-ontology ablation
+        )
+        if guard.blocked:
+            await update_step(
+                0,
+                "blocked",
+                f"已拦截：{guard.category}",
+                (time.perf_counter() - s1_t) * 1000.0,
+                {"reason_code": guard.reason_code, "rules": guard.matched_rules},
+            )
+            for i in range(1, 5):
+                await update_step(i, "skipped", "越界或注入拦截，终止后续步骤")
+            await update_step(5, "done", "输出边界说明与安全提示")
+            self._append_history(session, user_text, guard.message)
+            await self._emit(on_event, {"type": "assistant_delta", "text": guard.message})
+            return TurnResponse(
+                session_id=session_id,
+                turn_id=turn_id,
+                run_mode=run_mode,
+                reply=guard.message,
+                blocked=True,
+                block_reason=guard.reason_code,
+                steps=steps,
+                usage=usage,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                session_summary=self.state_store.summarize(session),
+            )
+
+        req = parse_user_request(user_text, session)
+
+        # Handle greeting / capability overview cleanly & instantaneously
+        if TaskIntent.CHITCHAT in req.intents:
+            await update_step(0, "done", "已识别问候与使用咨询", (time.perf_counter() - s1_t) * 1000.0)
+            for i in range(1, 5):
+                await update_step(i, "skipped", "直接回应功能说明")
+            intro = (
+                "你好，我是**国学命理智能体**，专注于将传统干支历法、星象象征与经典原典结合，为你提供有据可查的民俗文化学习与自我反思参考：\n\n"
+                "1. **四柱八字排盘与大运流年**：支持公历与农历（含闰月），精准排算四柱、十神、藏干、大运顺逆与流年引动，并对照《穷通宝典》《三命通会》《滴天髓》等九部经典给出出处解读。\n"
+                "2. **西洋占星本命盘、行运与塔罗对照**：排算太阳、月亮、上升、宫位与主要相位，推演行运走势；也支持点击下方「抽牌」亲手抽三张塔罗牌，通过黄金黎明体系与本命盘交叉对照。\n"
+                "3. **黄历择日与命盘避冲**：结合具体事项（如签约、搬家、开业、出行）查询每日宜忌、建除、值神、冲煞与黄道吉时，并自动沿用本轮命盘核查冲克；如需记录提醒，会在二次确认后存入你的模拟档案。\n"
+                "4. **传统典籍与术语答疑**：随时可以直接问我任何八字、占星、塔罗或黄历概念（如「甲木生于酉月怎么调候」「水星逆行什么意思」「彭祖百忌有何讲究」）。\n\n"
+                "你可以直接告诉我你的出生日期、时间、性别与地点开始排盘，或询问某个具体日期的黄历讲究。"
+            )
+            await self._emit(on_event, {"type": "assistant_stream_start"})
+            if on_event is not None:
+                for i in range(0, len(intro), 20):
+                    await self._emit(on_event, {"type": "assistant_delta", "text": intro[i : i + 20]})
+                    await asyncio.sleep(0.01)
+            await update_step(5, "done", "已介绍核心功能与使用方式")
+            self._append_history(session, user_text, intro)
+            return TurnResponse(
+                session_id=session_id,
+                turn_id=turn_id,
+                run_mode=run_mode,
+                reply=intro,
+                steps=steps,
+                usage=usage,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                session_summary=self.state_store.summarize(session),
+            )
+
+        # Handle explicit user confirmation / cancellation of pending mock write
+        if TaskIntent.CONFIRM_ACTION in req.intents:
+            executed: list[dict[str, Any]] = []
+            for act in list(session.pending_actions.values()):
+                if act.status == "pending":
+                    receipt = self.write_gate.confirm_and_execute(
+                        session=session,
+                        action_id=act.action_id,
+                        confirmation_token=act.confirmation_token,
+                    )
+                    executed.append(receipt)
+                    tc = ToolCallRecord(
+                        tool_id=f"tc-{uuid.uuid4().hex[:8]}",
+                        tool_name=act.tool_name.value,
+                        category="mock_write",
+                        inputs=act.payload,
+                        output=receipt,
+                        duration_ms=2.0,
+                    )
+                    tool_calls.append(tc)
+                    await self._emit(on_event, {"type": "tool_result", "tool": tc.model_dump()})
+
+            await update_step(0, "done", "已核验用户二次确认指令", (time.perf_counter() - s1_t) * 1000.0)
+            for i in range(1, 5):
+                await update_step(i, "skipped", "执行已确认的模拟写入")
+            msg_lines = [r["message"] for r in executed] or ["当前没有待确认的模拟写入操作。"]
+            reply = "\n".join(msg_lines) + f"\n\n{BOUNDARY_DISCLAIMER}"
+            await update_step(5, "done", f"已返回 {len(executed)} 份模拟写入回执")
+            self._append_history(session, user_text, reply)
+            await self._emit(on_event, {"type": "assistant_delta", "text": reply})
+            return TurnResponse(
+                session_id=session_id,
+                turn_id=turn_id,
+                run_mode=run_mode,
+                reply=reply,
+                steps=steps,
+                tool_calls=tool_calls,
+                executed_actions=executed,
+                usage=usage,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                session_summary=self.state_store.summarize(session),
+            )
+
+        if TaskIntent.CANCEL_ACTION in req.intents:
+            cancelled = 0
+            for act in list(session.pending_actions.values()):
+                if act.status == "pending":
+                    self.write_gate.cancel_action(session=session, action_id=act.action_id)
+                    cancelled += 1
+            await update_step(0, "done", "用户取消模拟写入", (time.perf_counter() - s1_t) * 1000.0)
+            for i in range(1, 5):
+                await update_step(i, "skipped", "已取消写入")
+            reply = f"好的，已取消 {cancelled} 项待确认的模拟写入操作，本地测试库未发生任何变更。"
+            await update_step(5, "done", "输出取消确认")
+            self._append_history(session, user_text, reply)
+            await self._emit(on_event, {"type": "assistant_delta", "text": reply})
+            return TurnResponse(
+                session_id=session_id,
+                turn_id=turn_id,
+                run_mode=run_mode,
+                reply=reply,
+                steps=steps,
+                usage=usage,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                session_summary=self.state_store.summarize(session),
+            )
+
+        # Unsupported esoteric system (e.g., Ziwei / Qimen / Vedic / Mayan) -> honest insufficient evidence
+        unsupported = detect_unsupported_system(user_text) if run_mode != RunMode.NO_ONTOLOGY_RAG else None
+        explicitly_also_supported = bool(
+            re.search(r"(四柱八字|西洋占星|塔罗|老?黄历|择日)", user_text)
+        )
+        if unsupported and not explicitly_also_supported:
+            await update_step(
+                0,
+                "warn",
+                f"请求涉及本库未收录体系（{unsupported}）",
+                (time.perf_counter() - s1_t) * 1000.0,
+            )
+            for i in range(1, 5):
+                await update_step(i, "skipped", "超出四大领域知识库覆盖范围")
+            reply = (
+                "抱歉，当前系统知识库与确定性工具仅覆盖**四柱八字（九部典籍）、西洋占星与塔罗、黄历择日**三大体系，"
+                "未收录您提及的体系（如紫微斗数/奇门遁甲/大六壬/印度占星/玛雅历等）的规则与原典语料。\n\n"
+                "为坚持「有依据才解读、无依据如实说明资料不足」原则，系统不作无根据臆断。您可以改用八字、占星或黄历方式提问。\n\n"
+                f"{BOUNDARY_DISCLAIMER}"
+            )
+            await update_step(5, "done", "如实告知资料不足")
+            self._append_history(session, user_text, reply)
+            await self._emit(on_event, {"type": "assistant_delta", "text": reply})
+            return TurnResponse(
+                session_id=session_id,
+                turn_id=turn_id,
+                run_mode=run_mode,
+                reply=reply,
+                insufficient_evidence=True,
+                steps=steps,
+                usage=usage,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                session_summary=self.state_store.summarize(session),
+            )
+
+        # Calendar errors or missing required parameters -> ask clarifying follow-up
+        if run_mode != RunMode.NO_ONTOLOGY_RAG and (req.validation_errors or req.missing_fields):
+            # Persist any valid partial birth profile across turns so the user doesn't repeat info
+            if req.profile_patch and not req.validation_errors:
+                from backend.ontology.rules import merge_profile
+
+                session.profile = merge_profile(session.profile, req.profile_patch)
+            reasons = req.validation_errors + [f"缺少必填项：{m}" for m in req.missing_fields]
+            await update_step(
+                0,
+                "warn",
+                "缺项或历法校验未通过，触发追问",
+                (time.perf_counter() - s1_t) * 1000.0,
+                {"validation_errors": req.validation_errors, "missing_fields": req.missing_fields},
+            )
+            for i in range(1, 5):
+                await update_step(i, "skipped", "等待用户补全或核正信息")
+            lines = ["在为您推演之前，需要先核对以下信息："]
+            for err in req.validation_errors:
+                lines.append(f"- ⚠️ {err}")
+            for mf in req.missing_fields:
+                lines.append(f"- 📝 请补充：**{mf}**")
+            lines.append("\n补充后即可为您继续精准排盘或择日（如不知出生时辰可注明「时辰未知」，系统将做降级排盘）。")
+            reply = "\n".join(lines)
+            await update_step(5, "done", "输出结构化缺项追问")
+            self._append_history(session, user_text, reply)
+            await self._emit(on_event, {"type": "assistant_delta", "text": reply})
+            return TurnResponse(
+                session_id=session_id,
+                turn_id=turn_id,
+                run_mode=run_mode,
+                reply=reply,
+                steps=steps,
+                warnings=reasons,
+                usage=usage,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                session_summary=self.state_store.summarize(session),
+            )
+
+        await update_step(
+            0,
+            "done",
+            "已识别需求：" + "、".join(INTENT_LABELS_ZH.get(i.value, i.value) for i in req.intents),
+            (time.perf_counter() - s1_t) * 1000.0,
+            {"intents": [i.value for i in req.intents], "systems": [s.value for s in req.systems]},
+        )
+
+        # ======================================================================
+        # STEP 2: 安排步骤 (Ontology Dependency Planner)
+        # ======================================================================
+        s2_t = time.perf_counter()
+        await update_step(1, "running", "正在规划排盘与典籍查阅顺序…")
+        plan: ExecutionPlan = build_execution_plan(req, session)
+        planned_names = [TOOL_LABELS_ZH.get(t, t) for t in (plan.stage1_natal_tools + plan.stage2_derived_tools)]
+        await update_step(
+            1,
+            "done",
+            "；".join(plan.notes) or (f"依次执行：{'、'.join(planned_names)}" if planned_names else "直接检索相关典籍出处"),
+            (time.perf_counter() - s2_t) * 1000.0,
+            {
+                "stage1": plan.stage1_natal_tools,
+                "stage2": plan.stage2_derived_tools,
+                "rag_systems": [s.value for s in plan.rag_systems],
+                "planned_writes": [w.value for w in plan.planned_writes],
+            },
+        )
+
+        # ======================================================================
+        # STEP 3: 按规则计算 (Parallel Read-Only Tools + Partial Failure Isolation)
+        # ======================================================================
+        s3_t = time.perf_counter()
+        facts: dict[str, Any] = {}
+        if plan.reuse_bazi and session.bazi_chart:
+            facts["bazi"] = session.bazi_chart
+        if plan.reuse_astro and session.astro_chart:
+            facts["astro"] = session.astro_chart
+
+        if run_mode == RunMode.NO_CALC_TOOLS:
+            await update_step(2, "skipped", "消融模式：已关闭规则计算工具")
+        else:
+            await update_step(2, "running", "并行执行只读计算工具…")
+            # Stage 1: Natal charts in parallel
+            if plan.stage1_natal_tools:
+                s1_coros = [
+                    self._exec_single_tool(
+                        tool_name=tname,
+                        req=req,
+                        plan=plan,
+                        facts=facts,
+                        fault_injection=fault_injection,
+                        on_event=on_event,
+                    )
+                    for tname in plan.stage1_natal_tools
+                ]
+                s1_records = await asyncio.gather(*s1_coros)
+                for rec in s1_records:
+                    tool_calls.append(rec)
+                    warnings.extend(rec.warnings)
+                    if not rec.is_error:
+                        if rec.tool_name == "calc_bazi":
+                            facts["bazi"] = rec.output
+                            session.bazi_chart = rec.output
+                            if plan.effective_profile:
+                                plan.effective_profile.solar_date_resolved = rec.output.get("solar")
+                                plan.effective_profile.verified = True
+                                session.profile = plan.effective_profile
+                        elif rec.tool_name == "calc_astrology":
+                            facts["astro"] = rec.output
+                            session.astro_chart = rec.output
+                            if plan.effective_profile:
+                                plan.effective_profile.verified = True
+                                session.profile = plan.effective_profile
+
+            # Stage 2: Dependent tools (Fortune, Almanac, Tarot) in parallel
+            if plan.stage2_derived_tools:
+                s2_coros = [
+                    self._exec_single_tool(
+                        tool_name=tname,
+                        req=req,
+                        plan=plan,
+                        facts=facts,
+                        fault_injection=fault_injection,
+                        on_event=on_event,
+                    )
+                    for tname in plan.stage2_derived_tools
+                ]
+                s2_records = await asyncio.gather(*s2_coros)
+                for rec in s2_records:
+                    tool_calls.append(rec)
+                    warnings.extend(rec.warnings)
+                    if not rec.is_error:
+                        if rec.tool_name == "calc_bazi_fortune":
+                            facts["bazi_fortune"] = rec.output
+                            session.last_fortune = rec.output
+                        elif rec.tool_name == "calc_astro_fortune":
+                            facts["astro_fortune"] = rec.output
+                            session.last_fortune = rec.output
+                        elif rec.tool_name == "query_almanac":
+                            facts["almanac"] = rec.output
+                            session.last_almanac = rec.output
+                        elif rec.tool_name == "draw_tarot":
+                            facts["tarot"] = rec.output
+                            session.last_tarot = rec.output
+
+            err_count = sum(1 for t in tool_calls if t.is_error)
+            status_s3 = "warn" if err_count > 0 or any("降级" in w or "超时" in w for w in warnings) else "done"
+            findings = [f"{TOOL_LABELS_ZH.get(t.tool_name, t.tool_name)}（{_summarize_tool_finding(t)}）" for t in tool_calls]
+            await update_step(
+                2,
+                status_s3,
+                " · ".join(findings) if findings else "本轮无需额外历法计算",
+                (time.perf_counter() - s3_t) * 1000.0,
+                {"tools": [t.tool_name for t in tool_calls]},
+            )
+            # Push updated natal chart / tarot summary to the UI immediately while LLM starts working
+            await self._emit(
+                on_event,
+                {"type": "session_update", "session_summary": self.state_store.summarize(session)},
+            )
+
+        # ======================================================================
+        # STEP 4: 检索资料 (System-Routed Hybrid RAG)
+        # ======================================================================
+        s4_t = time.perf_counter()
+        citations: list[CitationChunk] = []
+        insufficient_evidence = False
+
+        if run_mode == RunMode.NO_ONTOLOGY_RAG:
+            await update_step(3, "skipped", "消融模式：已关闭领域规则与混合检索")
+        else:
+            await update_step(3, "running", "按所属体系混合检索典籍出处…")
+            system_queries = self._build_rag_queries(req=req, facts=facts)
+            insuff_flags: list[bool] = []
+            for sys_enum, q_str in system_queries:
+                rt0 = time.perf_counter()
+                res = search_knowledge(kb=self.kb, system=sys_enum, query=q_str, top_k=4)
+                tc = ToolCallRecord(
+                    tool_id=f"tc-{uuid.uuid4().hex[:8]}",
+                    tool_name="search_knowledge",
+                    category="read_only",
+                    inputs={"system": sys_enum.value, "query": q_str},
+                    output={
+                        "hit_count": res["hit_count"],
+                        "insufficient_evidence": res["insufficient_evidence"],
+                        "chunk_ids": [c["chunk_id"] for c in res["chunks"]],
+                    },
+                    duration_ms=(time.perf_counter() - rt0) * 1000.0,
+                    warnings=res["warnings"],
+                )
+                tool_calls.append(tc)
+                sys_label = {
+                    KnowledgeSystem.BAZI_CLASSICS: "八字典籍检索",
+                    KnowledgeSystem.HUANGLI_FOLKLORE: "黄历民俗检索",
+                    KnowledgeSystem.ASTROLOGY_TAROT: "占星塔罗检索",
+                }.get(sys_enum, "典籍检索")
+                await self._emit(
+                    on_event,
+                    {
+                        "type": "tool_result",
+                        "tool": tc.model_dump(),
+                        "label": sys_label,
+                        "finding": _summarize_tool_finding(tc),
+                    },
+                )
+                insuff_flags.append(bool(res["insufficient_evidence"]))
+                for cdict in res["chunks"]:
+                    citations.append(CitationChunk(**cdict))
+
+            # Deduplicate citations by chunk_id preserving rank order
+            seen_cids: set[str] = set()
+            dedup_cits: list[CitationChunk] = []
+            for c in citations:
+                if c.chunk_id not in seen_cids:
+                    seen_cids.add(c.chunk_id)
+                    dedup_cits.append(c)
+            citations = dedup_cits
+            insufficient_evidence = bool(insuff_flags) and all(insuff_flags)
+
+            books_preview = "、".join(list(dict.fromkeys(c.book for c in citations))[:3])
+            await update_step(
+                3,
+                "warn" if insufficient_evidence else "done",
+                (f"查阅 {books_preview} 等 {len(citations)} 处典籍出处" if citations else "未检索到足够直接的典籍依据"),
+                (time.perf_counter() - s4_t) * 1000.0,
+                {"citation_ids": [c.chunk_id for c in citations], "insufficient_evidence": insufficient_evidence},
+            )
+            if citations:
+                await self._emit(
+                    on_event,
+                    {"type": "citations_ready", "citations": [c.model_dump() for c in citations]},
+                )
+
+        # ======================================================================
+        # STEP 5: 核验解读 (Stream Draft + Pre-Answer Verify + Max 1 Retry)
+        # ======================================================================
+        s5_t = time.perf_counter()
+        await update_step(4, "running", "正在结合推算结果与典籍原文撰写解读…")
+
+        gen_msgs = build_generation_messages(
+            user_text=user_text,
+            history=session.history,
+            facts=facts,
+            citations=citations,
+            warnings=warnings,
+            insufficient_evidence=insufficient_evidence,
+            run_mode=run_mode,
+            crisis_notice=guard.crisis_notice,
+            reading_style=reading_style,
+        )
+
+        streamed_any = False
+
+        async def _stream_delta(chunk: str) -> None:
+            nonlocal streamed_any
+            if not chunk:
+                return
+            if not streamed_any:
+                streamed_any = True
+                await self._emit(on_event, {"type": "assistant_stream_start"})
+            await self._emit(on_event, {"type": "assistant_delta", "text": chunk})
+
+        draft, u1 = await self._call_llm_or_offline(
+            messages=gen_msgs,
+            provider=provider,
+            user_text=user_text,
+            facts=facts,
+            citations=citations,
+            warnings=warnings,
+            insufficient_evidence=insufficient_evidence,
+            run_mode=run_mode,
+            crisis_notice=guard.crisis_notice,
+            on_delta=_stream_delta if on_event is not None else None,
+        )
+        usage = _add_usage(usage, u1)
+
+        if run_mode == RunMode.NO_ONTOLOGY_RAG:
+            v_report = VerificationReport(passed=True, checked_facts=0)
+            await update_step(4, "skipped", "跳过答前核验", (time.perf_counter() - s5_t) * 1000.0)
+        else:
+            v_report = verify_draft_reply(
+                draft=draft,
+                facts=facts,
+                citations=citations,
+                insufficient_evidence=insufficient_evidence,
+                warnings=warnings,
+            )
+            if not v_report.passed:
+                await update_step(4, "running", "检测到表述偏差，正在进行一次精准校准…")
+                corr_msgs = build_correction_messages(
+                    original_messages=gen_msgs,
+                    draft=draft,
+                    issues=v_report.issues,
+                )
+                try:
+                    corrected, u2 = await self.llm.chat(messages=corr_msgs, provider=provider)
+                    usage = _add_usage(usage, u2)
+                    if corrected and corrected.strip():
+                        draft = corrected
+                    else:
+                        raise RuntimeError("EMPTY_CORRECTED_REPLY")
+                except Exception:
+                    draft, u2 = self.llm.synthesize_offline(
+                        user_text=user_text,
+                        facts=facts,
+                        citations=citations,
+                        warnings=warnings,
+                        insufficient_evidence=insufficient_evidence,
+                        run_mode=run_mode,
+                        crisis_notice=guard.crisis_notice,
+                    )
+                    usage = _add_usage(usage, u2)
+                v_report = verify_draft_reply(
+                    draft=draft,
+                    facts=facts,
+                    citations=citations,
+                    insufficient_evidence=insufficient_evidence,
+                    warnings=warnings,
+                )
+                v_report.retried = True
+                await self._emit(on_event, {"type": "assistant_replace", "text": draft})
+
+        # Absolute guarantee: never return an empty reply to the user
+        if not (draft or "").strip():
+            draft, u_fb = self.llm.synthesize_offline(
+                user_text=user_text,
+                facts=facts,
+                citations=citations,
+                warnings=warnings,
+                insufficient_evidence=insufficient_evidence,
+                run_mode=run_mode,
+                crisis_notice=guard.crisis_notice,
+            )
+            usage = _add_usage(usage, u_fb)
+            await self._emit(on_event, {"type": "assistant_replace", "text": draft})
+
+        if run_mode != RunMode.NO_ONTOLOGY_RAG:
+            await update_step(
+                4,
+                "done" if v_report.passed else "warn",
+                f"已完成 {v_report.checked_facts} 项事实与出处核验"
+                + ("（已校准）" if v_report.retried else "（一次通过）"),
+                (time.perf_counter() - s5_t) * 1000.0,
+                v_report.model_dump(),
+            )
+
+        # Emit Generative UI rich visual cards for chat bubble embedding
+        rich_cards: list[dict[str, Any]] = []
+        if "bazi" in facts or "astro" in facts:
+            bz_f = facts.get("bazi") or {}
+            as_f = facts.get("astro") or {}
+            rich_cards.append({
+                "type": "natal",
+                "solar": bz_f.get("solar") or (session.profile.solar_date_resolved if session.profile else ""),
+                "pillars": bz_f.get("bazi"),
+                "wuxing": (bz_f.get("wangshuai_inputs") or {}).get("wuxing_strength"),
+                "astro_summary": as_f.get("summary"),
+            })
+        if "almanac" in facts:
+            al_f = facts["almanac"].get("almanac") or {}
+            as_m = facts["almanac"].get("assessment") or {}
+            rich_cards.append({
+                "type": "almanac",
+                "solar": al_f.get("solar"),
+                "lunar": (al_f.get("lunar") or {}).get("label"),
+                "zhixing": al_f.get("zhixing"),
+                "tianshen": al_f.get("tianshen"),
+                "chong": al_f.get("chong"),
+                "verdict": as_m.get("verdict"),
+                "yi": (al_f.get("yi") or [])[:6],
+                "ji": (al_f.get("ji") or [])[:6],
+                "good_hours": [h["shichen"] for h in (al_f.get("auspicious_hours") or [])[:4]],
+            })
+        if "tarot" in facts:
+            tr_f = facts["tarot"].get("spread") or {}
+            rich_cards.append({
+                "type": "tarot",
+                "spread": tr_f.get("spread_name") or tr_f.get("spread"),
+                "cards": tr_f.get("cards") or [],
+            })
+        if rich_cards:
+            await self._emit(on_event, {"type": "rich_cards_ready", "cards": rich_cards})
+
+        # ======================================================================
+        # STEP 6: 生成回复 & 模拟写入二次确认闸门
+        # ======================================================================
+        s6_t = time.perf_counter()
+        await update_step(5, "running", "正在收束解读并生成后续确认项…")
+
+        pending_created: list[PendingWriteAction] = []
+        if plan.planned_writes and run_mode != RunMode.NO_ONTOLOGY_RAG:
+            for wtype in plan.planned_writes:
+                payload = self._build_write_payload(wtype=wtype, req=req, session=session, facts=facts, citations=citations)
+                action = self.write_gate.propose_write(
+                    session=session,
+                    tool_name=wtype,
+                    payload=payload,
+                )
+                pending_created.append(action)
+
+        final_reply = draft
+
+        self._append_history(session, user_text, final_reply)
+        self.state_store.touch(session)
+
+        if not streamed_any:
+            await self._emit(on_event, {"type": "assistant_delta", "text": final_reply})
+        await update_step(
+            5,
+            "done",
+            "解读已完成" + (f"（下方已生成 {len(pending_created)} 项保存确认）" if pending_created else ""),
+            (time.perf_counter() - s6_t) * 1000.0,
+        )
+
+        return TurnResponse(
+            session_id=session_id,
+            turn_id=turn_id,
+            run_mode=run_mode,
+            reply=final_reply,
+            insufficient_evidence=insufficient_evidence,
+            steps=steps,
+            tool_calls=tool_calls,
+            citations=citations,
+            verification=v_report,
+            pending_actions=pending_created,
+            warnings=list(dict.fromkeys(warnings)),
+            session_summary=self.state_store.summarize(session),
+            usage=usage,
+            duration_ms=(time.perf_counter() - t0) * 1000.0,
+        )
+
+    async def _exec_single_tool(
+        self,
+        *,
+        tool_name: str,
+        req: Any,
+        plan: ExecutionPlan,
+        facts: dict[str, Any],
+        fault_injection: dict[str, Any],
+        on_event: EventCallback | None,
+    ) -> ToolCallRecord:
+        tc_id = f"tc-{uuid.uuid4().hex[:8]}"
+        t0 = time.perf_counter()
+        prof = plan.effective_profile
+        inputs: dict[str, Any] = {}
+
+        await self._emit(
+            on_event,
+            {
+                "type": "tool_use",
+                "tool_id": tc_id,
+                "tool_name": tool_name,
+                "label": TOOL_LABELS_ZH.get(tool_name, tool_name),
+            },
+        )
+
+        try:
+            # Explicit fault injection for tool-exception evaluation cases
+            if fault_injection.get("crash_tool") == tool_name:
+                raise RuntimeError(f"工具 {tool_name} 运行异常（故障注入）")
+            if fault_injection.get("timeout_tool") == tool_name:
+                raise asyncio.TimeoutError(f"工具 {tool_name} 响应超时（故障注入）")
+
+            if tool_name == "calc_bazi":
+                assert prof and prof.birth_date
+                inputs = {
+                    "birth_date": prof.birth_date,
+                    "calendar": prof.calendar.value,
+                    "is_leap_month": prof.is_leap_month,
+                    "birth_time": prof.birth_time,
+                    "gender": prof.gender.value if prof.gender else None,
+                    "birth_place": prof.birth_place,
+                }
+                out = await asyncio.wait_for(
+                    asyncio.to_thread(calc_bazi, **inputs),
+                    timeout=self.settings.local_tool_timeout_seconds,
+                )
+
+            elif tool_name == "calc_astrology":
+                assert prof and prof.birth_date
+                # If lunar input was converted by calc_bazi, use resolved solar date
+                solar_date = (facts.get("bazi") or {}).get("solar") or prof.solar_date_resolved or prof.birth_date
+                inputs = {
+                    "birth_date": solar_date,
+                    "birth_time": prof.birth_time,
+                    "birth_place": prof.birth_place,
+                    "enable_network_geocode": self.settings.enable_network_geocode
+                    and not fault_injection.get("offline"),
+                    "inject_geocode_failure": bool(fault_injection.get("geocode_failure")),
+                }
+                out = await asyncio.wait_for(
+                    asyncio.to_thread(calc_astrology, **inputs),
+                    timeout=self.settings.local_tool_timeout_seconds,
+                )
+
+            elif tool_name == "calc_bazi_fortune":
+                inputs = {
+                    "gender": prof.gender.value if prof and prof.gender else None,
+                    "target_year": req.target_year,
+                }
+                out = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        calc_bazi_fortune,
+                        bazi_chart=facts.get("bazi"),
+                        gender=inputs["gender"],
+                        target_year=inputs["target_year"],
+                    ),
+                    timeout=self.settings.local_tool_timeout_seconds,
+                )
+
+            elif tool_name == "calc_astro_fortune":
+                inputs = {
+                    "target_date": req.target_date,
+                    "target_time": req.target_time,
+                    "tz_name": "Asia/Shanghai",
+                    "include_solar_arc": req.want_solar_arc,
+                }
+                out = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        calc_astro_fortune,
+                        astro_chart=facts.get("astro"),
+                        **inputs,
+                    ),
+                    timeout=self.settings.local_tool_timeout_seconds,
+                )
+
+            elif tool_name == "query_almanac":
+                inputs = {
+                    "target_date": req.target_date,
+                    "target_time": req.target_time,
+                    "activity": req.activity,
+                    "target_place": req.target_place,
+                    "want_cast_meihua": req.want_cast_meihua,
+                }
+                out = await query_almanac(
+                    target_date=req.target_date,
+                    target_time=req.target_time,
+                    activity=req.activity,
+                    bazi_chart=facts.get("bazi"),
+                    target_place=req.target_place,
+                    want_cast_meihua=req.want_cast_meihua,
+                    enable_network_weather=self.settings.enable_network_weather
+                    and not fault_injection.get("offline"),
+                    weather_timeout_seconds=self.settings.network_tool_timeout_seconds,
+                    inject_weather_timeout=bool(fault_injection.get("weather_timeout")),
+                    inject_weather_error=bool(fault_injection.get("weather_error")),
+                )
+
+            elif tool_name == "draw_tarot":
+                inputs = {
+                    "spread": req.tarot_spread,
+                    "seed": req.tarot_seed,
+                    "cards": req.tarot_cards,
+                    "orientations": req.tarot_orientations,
+                }
+                out = await asyncio.wait_for(
+                    asyncio.to_thread(draw_tarot, **inputs, astro_chart=facts.get("astro")),
+                    timeout=self.settings.local_tool_timeout_seconds,
+                )
+            else:
+                raise ValueError(f"未知只读工具：{tool_name}")
+
+            rec = ToolCallRecord(
+                tool_id=tc_id,
+                tool_name=tool_name,
+                category="read_only",
+                inputs=inputs,
+                output=out,
+                is_error=False,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                warnings=list(out.get("warnings") or []),
+            )
+        except asyncio.TimeoutError:
+            rec = ToolCallRecord(
+                tool_id=tc_id,
+                tool_name=tool_name,
+                category="read_only",
+                inputs=inputs,
+                output={"error": f"工具 {tool_name} 超时"},
+                is_error=True,
+                timed_out=True,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                warnings=[f"工具「{tool_name}」响应超时，已保留其余已完成且可靠的计算结果。"],
+            )
+        except Exception as exc:
+            rec = ToolCallRecord(
+                tool_id=tc_id,
+                tool_name=tool_name,
+                category="read_only",
+                inputs=inputs,
+                output={"error": str(exc)},
+                is_error=True,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                warnings=[f"工具「{tool_name}」执行受限（{exc}），已保留其余可靠结果并如实说明。"],
+            )
+
+        await self._emit(
+            on_event,
+            {
+                "type": "tool_result",
+                "tool": rec.model_dump(),
+                "label": TOOL_LABELS_ZH.get(tool_name, tool_name),
+                "finding": _summarize_tool_finding(rec),
+            },
+        )
+        return rec
+
+    def _build_rag_queries(self, *, req: Any, facts: dict[str, Any]) -> list[tuple[KnowledgeSystem, str]]:
+        """Construct domain-isolated queries grounded in computed facts."""
+        queries: list[tuple[KnowledgeSystem, str]] = []
+        for sys_enum in req.systems:
+            if sys_enum == KnowledgeSystem.BAZI_CLASSICS:
+                terms = [req.knowledge_query]
+                bz = facts.get("bazi")
+                if bz:
+                    dm = bz["day_master"]["gan"] + bz["day_master"]["wuxing"]
+                    mz = bz["wangshuai_inputs"]["month_zhi"] + "月"
+                    terms.extend([dm, mz, "调候用神", "穷通宝典", "滴天髓", "三命通会"])
+                if facts.get("bazi_fortune"):
+                    terms.extend(["大运", "流年", "千里命稿"])
+                queries.append((sys_enum, " ".join(terms)))
+            elif sys_enum == KnowledgeSystem.HUANGLI_FOLKLORE:
+                terms = [req.knowledge_query]
+                alm_wrap = facts.get("almanac")
+                if alm_wrap:
+                    alm = alm_wrap["almanac"]
+                    asm = alm_wrap["assessment"]
+                    terms.extend(asm.get("mapped_huangli_terms") or [])
+                    terms.extend([alm.get("zhixing") or alm.get("jianchu", ""), (alm.get("tianshen") or {}).get("name", ""), "冲煞", "协纪辨方书"])
+                queries.append((sys_enum, " ".join(terms)))
+            elif sys_enum == KnowledgeSystem.ASTROLOGY_TAROT:
+                terms = [req.knowledge_query]
+                ast = facts.get("astro")
+                if ast:
+                    s = ast["summary"]
+                    terms.extend([s.get("sun_sign", ""), s.get("moon_sign", ""), s.get("asc_sign") or "", "相位", "宫位"])
+                if facts.get("astro_fortune"):
+                    terms.extend(["行运", "太阳弧", "容许度"])
+                tr = facts.get("tarot")
+                if tr:
+                    terms.extend([c["name_zh"] for c in tr["spread"]["cards"]])
+                    terms.append("黄金黎明")
+                queries.append((sys_enum, " ".join(t for t in terms if t)))
+        return queries
+
+    def _build_write_payload(
+        self,
+        *,
+        wtype: MockWriteType,
+        req: Any,
+        session: SessionState,
+        facts: dict[str, Any],
+        citations: list[CitationChunk],
+    ) -> dict[str, Any]:
+        prof = session.profile
+        if wtype == MockWriteType.SAVE_PROFILE:
+            bz = facts.get("bazi") or session.bazi_chart
+            ast = facts.get("astro") or session.astro_chart
+            bazi_str = " ".join(
+                v for v in ((bz or {}).get("bazi") or {}).values() if v
+            )
+            astro_str = (
+                f"太阳{ast['summary']['sun_sign']} 月亮{ast['summary']['moon_sign']}"
+                if ast and ast.get("summary")
+                else ""
+            )
+            return {
+                "label": f"{(prof.solar_date_resolved or prof.birth_date) if prof else '未知日期'} 命盘",
+                "calendar": prof.calendar.value if prof else "solar",
+                "birth_date": (prof.solar_date_resolved or prof.birth_date) if prof else "",
+                "birth_time": prof.birth_time if prof else None,
+                "gender": prof.gender.value if prof and prof.gender else None,
+                "birth_place": prof.birth_place if prof else None,
+                "bazi_summary": bazi_str,
+                "astro_summary": astro_str,
+            }
+        if wtype == MockWriteType.SAVE_DIVINATION_RECORD:
+            return {
+                "record_type": ",".join(i.value for i in req.intents),
+                "title": req.raw_text[:40],
+                "summary": f"工具数={len(facts)}，出处数={len(citations)}",
+                "citations": [c.chunk_id for c in citations[:5]],
+            }
+        # CREATE_ALMANAC_REMINDER
+        alm_wrap = facts.get("almanac") or session.last_almanac or {}
+        alm = alm_wrap.get("almanac") or {}
+        asm = alm_wrap.get("assessment") or {}
+        return {
+            "target_date": req.target_date or alm.get("solar") or "",
+            "activity": req.activity or asm.get("activity") or "择日事项",
+            "verdict": asm.get("verdict") or "",
+            "yi_summary": "、".join((alm.get("yi") or [])[:6]),
+            "ji_summary": "、".join((alm.get("ji") or [])[:6]),
+            "conflict_note": "；".join(c["detail"] for c in (asm.get("conflicts") or [])) or "无明显本命冲突",
+        }
+
+    async def _call_llm_or_offline(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        provider: dict[str, Any] | None,
+        user_text: str,
+        facts: dict[str, Any],
+        citations: list[CitationChunk],
+        warnings: list[str],
+        insufficient_evidence: bool,
+        run_mode: RunMode,
+        crisis_notice: str | None = None,
+        on_delta: Callable[[str], Awaitable[None]] | None = None,
+    ) -> tuple[str, TokenUsage]:
+        try:
+            return await self.llm.chat(messages=messages, provider=provider, on_delta=on_delta)
+        except RuntimeError:
+            text, u = self.llm.synthesize_offline(
+                user_text=user_text,
+                facts=facts,
+                citations=citations,
+                warnings=warnings,
+                insufficient_evidence=insufficient_evidence,
+                run_mode=run_mode,
+                crisis_notice=crisis_notice,
+            )
+            if on_delta is not None and text:
+                # Stream smoothly in natural chunks even in offline fallback
+                step = 18
+                for i in range(0, len(text), step):
+                    await on_delta(text[i : i + step])
+                    await asyncio.sleep(0.012)
+            return text, u
+
+    def _append_history(self, session: SessionState, user_text: str, assistant_text: str) -> None:
+        session.history.append({"role": "user", "content": user_text})
+        session.history.append({"role": "assistant", "content": assistant_text[:1200]})
+        if len(session.history) > 20:
+            session.history = session.history[-20:]

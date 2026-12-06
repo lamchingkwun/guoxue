@@ -1,0 +1,2778 @@
+<script setup>
+import { ref, computed, onMounted, nextTick, watch } from 'vue';
+import { storeToRefs } from 'pinia';
+import { useAgentStore } from './stores/agent.js';
+import { renderMarkdown } from './composables/useMarkdown.js';
+import { charColor } from './utils/wuxing.js';
+import { getApiBase, setApiBase, isStaticPagesWithoutBackend } from './utils/api.js';
+import DailyFateStudio from './components/studios/DailyFateStudio.vue';
+import NatalCompareStudio from './components/studios/NatalCompareStudio.vue';
+import FortuneStudio from './components/studios/FortuneStudio.vue';
+import SynastryStudio from './components/studios/SynastryStudio.vue';
+import AlmanacStudio from './components/studios/AlmanacStudio.vue';
+import DivinationHubStudio from './components/studios/DivinationHubStudio.vue';
+import ReportStudio from './components/studios/ReportStudio.vue';
+import ProfileCenterStudio from './components/studios/ProfileCenterStudio.vue';
+import KnowledgeStudio from './components/studios/KnowledgeStudio.vue';
+import OnboardingWizard from './components/modals/OnboardingWizard.vue';
+import ChatRichCard from './components/chat/ChatRichCard.vue';
+
+const store = useAgentStore();
+const {
+  conversations,
+  activeChatId,
+  activeChat,
+  activeView,
+  busy,
+  showRightPanel,
+  sidebarCollapsed,
+  persona,
+  appProfiles,
+  savedReports,
+  showOnboarding,
+  messages,
+  steps,
+  sessionSummary,
+  mockDb,
+  providers,
+  activeProviderId,
+  inspectedCitation,
+  activeDbDrawer,
+  showSettingsModal,
+  kbDocCount,
+} = storeToRefs(store);
+
+const draftInput = ref('');
+const chatScrollEl = ref(null);
+const copiedId = ref(null);
+const mobileDrawerOpen = ref(false);
+const reportPendingTarget = ref(null);
+const apiBaseInput = ref(getApiBase());
+const needsBackendBanner = ref(isStaticPagesWithoutBackend());
+const providerForm = ref({ label: '', baseUrl: '', model: '', wireApi: 'chat', apiKey: '' });
+const providerStatus = ref('');
+
+function onSaveApiBase() {
+  setApiBase(apiBaseInput.value);
+  needsBackendBanner.value = isStaticPagesWithoutBackend();
+  providerStatus.value = apiBaseInput.value.trim()
+    ? '已保存后端服务地址，正在重新连接…'
+    : '已恢复同源默认地址，正在刷新…';
+  setTimeout(() => window.location.reload(), 450);
+}
+
+const PERSONA_OPTIONS = [
+  { key: 'companion', label: '温润陪伴师', tip: '通俗大白话 + 情绪共鸣与生活建议' },
+  { key: 'scholar', label: '典籍学者', tip: '引经据典 + 干支旺衰与星盘机理' },
+  { key: 'advisor', label: '行动顾问', tip: '结论先行 + 清晰可执行清单' },
+];
+
+const STUDIO_ITEMS = [
+  { key: 'daily', title: '今日运势' },
+  { key: 'natal', title: '三盘对照' },
+  { key: 'report', title: '全景报告' },
+  { key: 'fortune', title: '大运行运' },
+  { key: 'synastry', title: '双人合盘' },
+  { key: 'almanac', title: '黄历择日' },
+  { key: 'divination', title: '灵感占卜' },
+];
+
+const VIEW_TITLES = {
+  daily: '今日运势 · 每日日签',
+  natal: '三盘对照台',
+  report: '全景深度报告',
+  fortune: '大运与行运推演台',
+  synastry: '双人合盘对照台',
+  almanac: '黄历择日台',
+  divination: '灵感占卜台',
+  profile: '个人中心 · 永久档案',
+  knowledge: '典籍知识库',
+};
+
+const FULL_WIDTH_VIEWS = new Set(['knowledge', 'daily', 'synastry', 'report', 'profile']);
+
+const topbarTitle = computed(() => {
+  if (activeView.value !== 'chat') {
+    return VIEW_TITLES[activeView.value] || '国学命理智能体';
+  }
+  const t = activeChat.value?.title;
+  return !t || t === '新对话' ? '国学命理智能体' : t;
+});
+
+const rightPanelVisible = computed(() => showRightPanel.value && !FULL_WIDTH_VIEWS.has(activeView.value));
+
+const QUICK_PROMPTS = [
+  {
+    title: '八字与星盘双盘初探',
+    desc: '同步排算四柱八字与西洋本命星盘，参详典籍脉络与性格事业主题',
+    text: '公历 1998 年 5 月 12 日早 8 点半，男，广州出生。请排八字与占星本命盘，解读性格与事业主题。',
+  },
+  {
+    title: '重要日程黄历择吉',
+    desc: '按拟定事项查黄历宜忌、建除冲煞与黄道吉时，结合命盘避冲参考',
+    text: '结合刚才的命盘，2026年11月28日签租房合同有什么黄历讲究？合适的话帮我存个提醒。',
+  },
+  {
+    title: '农历生辰大运流年',
+    desc: '支持农历与闰月精准转换，顺逆推演十年大运与流年干支引动',
+    text: '农历1990年闰五月十五早上8点半，女，杭州出生，帮我排八字并看2026年大运流年。',
+  },
+  {
+    title: '塔罗三牌与星盘共鸣',
+    desc: '亲手抽取三张塔罗牌，通过黄金黎明对应体系与本命星盘交叉对照',
+    action: 'tarot',
+  },
+];
+
+const activeDbRows = computed(() => {
+  if (!activeDbDrawer.value) return [];
+  return mockDb.value[activeDbDrawer.value] || [];
+});
+
+const activeDbTitle = computed(
+  () =>
+    ({
+      profiles: '已存命盘',
+      divination_records: '占卜记录',
+      almanac_reminders: '择日提醒',
+    }[activeDbDrawer.value] || ''),
+);
+
+const lastMsgTextLen = computed(() => {
+  const last = messages.value[messages.value.length - 1];
+  return last ? (last.text?.length || 0) + (last.findings?.length || 0) : 0;
+});
+
+onMounted(() => {
+  store.init();
+});
+
+watch(
+  [() => messages.value.length, lastMsgTextLen],
+  async () => {
+    await nextTick();
+    const el = chatScrollEl.value;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 180;
+    if (nearBottom || busy.value) {
+      el.scrollTop = el.scrollHeight;
+    }
+  },
+);
+
+function onStudioNavClick(viewKey) {
+  activeView.value = viewKey;
+  mobileDrawerOpen.value = false;
+}
+
+function openReportWithTarget(target = null) {
+  reportPendingTarget.value = target ? { ...target, _ts: Date.now() } : null;
+  activeView.value = 'report';
+  mobileDrawerOpen.value = false;
+}
+
+function onOnboardingComplete() {
+  showOnboarding.value = false;
+  activeView.value = 'daily';
+}
+
+function toggleSidebarOrMobile() {
+  if (window.innerWidth <= 768) {
+    mobileDrawerOpen.value = !mobileDrawerOpen.value;
+  } else {
+    sidebarCollapsed.value = !sidebarCollapsed.value;
+  }
+}
+
+async function onStudioOpenChat(promptText) {
+  activeView.value = 'chat';
+  await store.sendMessage(promptText);
+}
+
+async function onPromptCard(card) {
+  if (card.action === 'tarot') {
+    activeView.value = 'divination';
+    return;
+  }
+  activeView.value = 'chat';
+  await store.sendMessage(card.text);
+}
+
+async function onActivateProfileFromDrawer(profileId) {
+  await store.activateProfile(profileId, false);
+  activeDbDrawer.value = null;
+}
+
+async function onSend() {
+  const txt = draftInput.value.trim();
+  if (!txt || busy.value) return;
+  draftInput.value = '';
+  activeView.value = 'chat';
+  await store.sendMessage(txt);
+}
+
+function onKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    onSend();
+  }
+}
+
+async function onTarotComplete({ text }) {
+  activeView.value = 'chat';
+  await store.sendMessage(text);
+}
+
+async function copyReply(msg) {
+  try {
+    await navigator.clipboard.writeText(msg.text || '');
+    copiedId.value = msg.id;
+    setTimeout(() => {
+      if (copiedId.value === msg.id) copiedId.value = null;
+    }, 1800);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function onSaveProvider() {
+  providerStatus.value = '正在保存并测试连通性…';
+  try {
+    const saved = await store.saveProvider(providerForm.value);
+    providerForm.value.apiKey = '';
+    const probe = await store.testProvider(saved.id);
+    providerStatus.value = probe.ok
+      ? `已保存并连通（${probe.model}）`
+      : `已保存，连通性测试提示：${probe.error}`;
+  } catch (err) {
+    providerStatus.value = err.message || '保存失败';
+  }
+}
+
+function currentPhaseLabel(msg) {
+  const running = (msg.steps || []).find((s) => s.status === 'running');
+  if (!running) return '正在准备推演…';
+  if (running.step_no === 5 && msg.text) return '正在输出解读…';
+  if (running.step_no === 5) return '正在结合推算结果与典籍撰写解读…';
+  return running.summary || `正在执行：${running.title}…`;
+}
+
+function completedWorkflowLabel(msg) {
+  const citCount = msg.citations?.length || 0;
+  const sec = (msg.elapsedSec || (msg.durationMs || 0) / 1000).toFixed(1);
+  if (msg.blocked) return `已完成安全与边界核查 · 用时 ${sec}s`;
+  if (citCount > 0) return `已完成推演与典籍核验 · 参考 ${citCount} 处典籍 · 用时 ${sec}s`;
+  return `已完成推演与核验 · 用时 ${sec}s`;
+}
+
+function uniqueSources(citations) {
+  const seen = new Set();
+  const out = [];
+  for (const c of citations || []) {
+    const shortBook = String(c.book || '').replace(/·.*汇编》$/, '》');
+    const shortChap = String(c.chapter || '').split('/').pop().trim().slice(0, 14);
+    const key = `${shortBook}|${shortChap}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      ...c,
+      displayLabel: shortChap && !shortBook.includes(shortChap) ? `${shortBook} · ${shortChap}` : shortBook,
+    });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+function onProseClick(e) {
+  const btn = e.target?.closest?.('.inline-cite-btn');
+  if (btn) {
+    const cid = btn.getAttribute('data-chunk-id');
+    if (cid) store.inspectCitation(cid);
+    return;
+  }
+  const link = e.target?.closest?.('a');
+  if (link) {
+    const href = (link.getAttribute('href') || '').trim();
+    if (href && !/^https?:\/\//i.test(href)) {
+      e.preventDefault();
+      const [filePart, hashPart = ''] = href.split('#');
+      if (filePart) {
+        store.openKbDocument('', decodeURIComponent(filePart), decodeURIComponent(hashPart));
+      }
+    }
+  }
+}
+
+function onDrawerLinkClick(e) {
+  const link = e.target?.closest?.('a');
+  if (!link) return;
+  const href = (link.getAttribute('href') || '').trim();
+  if (!href || /^https?:\/\//i.test(href)) return;
+  e.preventDefault();
+  const [filePart, hashPart = ''] = href.split('#');
+  const sys = inspectedCitation.value?.system || '';
+  const targetFile = filePart ? decodeURIComponent(filePart) : inspectedCitation.value?.source_file || '';
+  store.openKbDocument(sys, targetFile, decodeURIComponent(hashPart));
+}
+</script>
+
+<template>
+  <div class="app-shell">
+    <!-- Mobile Drawer Scrim -->
+    <div v-if="mobileDrawerOpen" class="mobile-scrim" @click="mobileDrawerOpen = false" />
+
+    <!-- Left Navigation & Conversation Sidebar (Collapsible / Mobile Drawer) -->
+    <aside class="sidebar" :class="{ collapsed: sidebarCollapsed, 'mobile-open': mobileDrawerOpen }">
+      <div class="sidebar-top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 3a4.5 4.5 0 0 1 0 9 4.5 4.5 0 0 0 0 9" />
+              <circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+          <span class="brand-name">国学命理</span>
+        </div>
+        <button class="new-chat-btn" @click="store.createNewChat()">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+          </svg>
+          <span>开启新对话</span>
+        </button>
+      </div>
+
+      <div class="sidebar-scroll">
+        <!-- Interactive Domain Studios -->
+        <nav class="side-group" aria-label="交互工作台">
+          <div class="group-title">工作台</div>
+          <button
+            v-for="item in STUDIO_ITEMS"
+            :key="item.key"
+            class="side-btn"
+            :class="{ active: activeView === item.key }"
+            @click="onStudioNavClick(item.key)"
+          >
+            <svg v-if="item.key === 'daily'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" stroke-linecap="round" />
+            </svg>
+            <svg v-else-if="item.key === 'natal'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 3.5v17M3.5 12h17" />
+            </svg>
+            <svg v-else-if="item.key === 'report'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+              <path d="M6 3.5h9l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" />
+              <path d="M14.5 3.5V8H19M8.5 12.5h7M8.5 16h5" stroke-linecap="round" />
+            </svg>
+            <svg v-else-if="item.key === 'fortune'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+              <path d="M4 16l5-5 4 4 7-7" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M15 8h5v5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <svg v-else-if="item.key === 'synastry'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+              <circle cx="9.2" cy="12" r="5.5" />
+              <circle cx="14.8" cy="12" r="5.5" />
+            </svg>
+            <svg v-else-if="item.key === 'almanac'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+              <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+              <path d="M8 3v4M16 3v4M3.5 10h17" stroke-linecap="round" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+              <rect x="6" y="3.5" width="12" height="17" rx="2" />
+              <path d="M12 8.5l1.4 2.8 2.8.7-2.1 2 .5 2.9-2.6-1.4-2.6 1.4.5-2.9-2.1-2 2.8-.7z" stroke-linejoin="round" />
+            </svg>
+            <span>{{ item.title }}</span>
+            <span v-if="item.key === 'report' && savedReports.length > 0" class="badge-num">{{ savedReports.length }}</span>
+          </button>
+        </nav>
+
+        <!-- Personal Center & Knowledge Base -->
+        <div class="side-group">
+          <div class="group-title">个人与典籍</div>
+          <button
+            class="side-btn"
+            :class="{ active: activeView === 'profile' }"
+            @click="onStudioNavClick('profile')"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+              <circle cx="12" cy="8.5" r="3.5" />
+              <path d="M5.5 19.5c1.2-3.2 3.8-4.8 6.5-4.8s5.3 1.6 6.5 4.8" stroke-linecap="round" />
+            </svg>
+            <span>个人中心</span>
+            <span v-if="appProfiles.length > 0" class="badge-num">{{ appProfiles.length }}</span>
+          </button>
+          <button
+            class="side-btn"
+            :class="{ active: activeView === 'knowledge' }"
+            @click="onStudioNavClick('knowledge')"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+              <path d="M5 4.5h11a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 0 5 22V4.5z" />
+              <path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H18.5" />
+            </svg>
+            <span>典籍知识库</span>
+            <span v-if="kbDocCount > 0" class="badge-num">{{ kbDocCount }}</span>
+          </button>
+        </div>
+
+        <!-- Recent Conversations -->
+        <div v-if="conversations.length" class="side-group">
+          <div class="group-title">最近对话</div>
+          <div
+            v-for="chat in conversations"
+            :key="chat.id"
+            class="chat-history-item"
+            :class="{ active: activeView === 'chat' && chat.id === activeChatId }"
+            @click="store.selectChat(chat.id)"
+          >
+            <span class="chat-history-title">{{ chat.title }}</span>
+            <button
+              v-if="conversations.length > 1 || chat.messages.length > 0"
+              class="chat-del-btn"
+              title="删除对话"
+              @click.stop="store.removeChat(chat.id)"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Local Archive (Mock) -->
+        <div class="side-group">
+          <div class="group-title-row">
+            <span class="group-title">我的档案</span>
+            <span class="mock-tag">模拟</span>
+          </div>
+          <button class="side-btn" @click="activeDbDrawer = 'profiles'">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+              <circle cx="12" cy="8.5" r="3.5" />
+              <path d="M5.5 19.5c1.2-3.2 3.8-4.8 6.5-4.8s5.3 1.6 6.5 4.8" stroke-linecap="round" />
+            </svg>
+            <span>已存命盘</span>
+            <span class="badge-num">{{ mockDb.counts.profiles }}</span>
+          </button>
+          <button class="side-btn" @click="activeDbDrawer = 'divination_records'">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+              <path d="M6 4.5h9l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1z" />
+              <path d="M8.5 11.5h7M8.5 15.5h5" stroke-linecap="round" />
+            </svg>
+            <span>占卜记录</span>
+            <span class="badge-num">{{ mockDb.counts.divination_records }}</span>
+          </button>
+          <button class="side-btn" @click="activeDbDrawer = 'almanac_reminders'">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+              <path d="M18 15v-4a6 6 0 1 0-12 0v4l-1.5 2h15L18 15z" stroke-linejoin="round" />
+              <path d="M10 19a2 2 0 0 0 4 0" stroke-linecap="round" />
+            </svg>
+            <span>择日提醒</span>
+            <span class="badge-num">{{ mockDb.counts.almanac_reminders }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-bottom">
+        <button class="side-btn" @click="showSettingsModal = true">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span>模型设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Center Workspace -->
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            type="button"
+            class="sidebar-toggle-circle"
+            :title="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+            @click="toggleSidebarOrMobile"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              :style="{ transform: sidebarCollapsed ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease' }"
+            >
+              <path d="M14.5 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <h1 class="topbar-title">{{ topbarTitle }}</h1>
+          <button v-if="activeView !== 'chat'" type="button" class="back-chat-pill" @click="activeView = 'chat'">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.8A8 8 0 1 1 21 12z" stroke-linejoin="round" />
+            </svg>
+            <span>AI 对话</span>
+          </button>
+        </div>
+        <div class="topbar-right">
+          <span class="notice-pill">民俗文化学习与自我反思 · 非科学预测</span>
+          <button
+            v-if="!FULL_WIDTH_VIEWS.has(activeView)"
+            class="panel-toggle-btn"
+            :class="{ active: showRightPanel }"
+            title="展开或收起命盘与推演面板"
+            @click="showRightPanel = !showRightPanel"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
+              <path d="M15 4v16" />
+            </svg>
+            <span>命盘面板</span>
+          </button>
+        </div>
+      </header>
+
+      <div v-if="needsBackendBanner" class="pages-backend-banner">
+        <span>当前为 GitHub Pages 静态前端，需在「模型设置」填入云端 Python 后端地址（如 Render / Hugging Face Spaces URL）后启用完整排盘与 AI 对话。</span>
+        <button type="button" class="btn-solid sm" @click="showSettingsModal = true">立即配置后端地址</button>
+      </div>
+
+      <div class="content-split" :class="{ 'has-right': rightPanelVisible }">
+        <!-- Center Stage: Smooth View Switching -->
+        <main class="chat-stage">
+          <Transition name="view-fade" mode="out-in">
+            <DailyFateStudio
+              v-if="activeView === 'daily'"
+              key="daily"
+              @open-chat="onStudioOpenChat"
+              @open-natal="activeView = 'natal'"
+              @open-almanac="activeView = 'almanac'"
+              @open-report="openReportWithTarget()"
+            />
+
+            <NatalCompareStudio
+              v-else-if="activeView === 'natal'"
+              key="natal"
+              @open-chat="onStudioOpenChat"
+              @open-fortune="activeView = 'fortune'"
+              @open-report="openReportWithTarget"
+            />
+
+            <ReportStudio
+              v-else-if="activeView === 'report'"
+              key="report"
+              :pending-target="reportPendingTarget"
+              @open-chat="onStudioOpenChat"
+            />
+
+            <ProfileCenterStudio
+              v-else-if="activeView === 'profile'"
+              key="profile"
+              @open-report="openReportWithTarget"
+              @open-daily="activeView = 'daily'"
+            />
+
+            <FortuneStudio
+              v-else-if="activeView === 'fortune'"
+              key="fortune"
+              @open-chat="onStudioOpenChat"
+              @open-natal="activeView = 'natal'"
+            />
+
+            <SynastryStudio
+              v-else-if="activeView === 'synastry'"
+              key="synastry"
+              @open-chat="onStudioOpenChat"
+            />
+
+            <AlmanacStudio
+              v-else-if="activeView === 'almanac'"
+              key="almanac"
+              @open-chat="onStudioOpenChat"
+            />
+
+            <DivinationHubStudio
+              v-else-if="activeView === 'divination'"
+              key="divination"
+              @open-chat="onStudioOpenChat"
+              @tarot-complete="onTarotComplete"
+            />
+
+            <KnowledgeStudio v-else-if="activeView === 'knowledge'" key="knowledge" />
+
+            <div v-else key="chat" class="chat-view-col">
+            <div ref="chatScrollEl" class="chat-feed">
+              <!-- Welcome Empty State -->
+              <div v-if="messages.length === 0" class="welcome-stage">
+                <div class="welcome-emblem" aria-hidden="true">
+                  <svg viewBox="0 0 36 36" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <circle cx="18" cy="18" r="14" />
+                    <circle cx="18" cy="18" r="9" stroke-dasharray="2.5 2.5" opacity="0.55" />
+                    <path d="M18 4a7 7 0 0 1 0 14 7 7 0 0 0 0 14" />
+                    <circle cx="18" cy="11" r="1.4" fill="currentColor" stroke="none" />
+                    <circle cx="18" cy="25" r="1.4" fill="currentColor" stroke="none" />
+                  </svg>
+                </div>
+                <h2 class="welcome-heading">观历法干支，参经典原典</h2>
+                <p class="welcome-copy">
+                  融合四柱八字、西洋占星、塔罗象征与传统黄历择日，先据历表排盘、再溯经典出处，陪伴你的自我觉察与日常筹备。
+                </p>
+
+                <div class="prompt-grid">
+                  <button
+                    v-for="card in QUICK_PROMPTS"
+                    :key="card.title"
+                    class="prompt-card"
+                    @click="onPromptCard(card)"
+                  >
+                    <div class="prompt-card-title">{{ card.title }}</div>
+                    <div class="prompt-card-desc">{{ card.desc }}</div>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Message Thread -->
+              <div v-else class="thread-wrap">
+                <div v-for="(msg, mIdx) in messages" :key="msg.id" class="turn-block" :class="msg.role">
+                  <!-- User Bubble -->
+                  <div v-if="msg.role === 'user'" class="user-msg">
+                    <div class="user-bubble">{{ msg.text }}</div>
+                  </div>
+
+                  <!-- Assistant Response Block -->
+                  <div v-else class="assistant-msg">
+                    <div class="ai-avatar" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75">
+                        <circle cx="12" cy="12" r="8.5" />
+                        <path d="M12 3.5a4.25 4.25 0 0 1 0 8.5 4.25 4.25 0 0 0 0 8.5" />
+                      </svg>
+                    </div>
+
+                    <div class="ai-body">
+                      <!-- Dynamic Inline Workflow Accordion -->
+                      <div class="workflow-box" :class="{ running: msg.streaming, expanded: msg.workflowExpanded }">
+                        <button
+                          class="workflow-header"
+                          type="button"
+                          @click="msg.workflowExpanded = !msg.workflowExpanded"
+                        >
+                          <span class="wf-status-icon" :class="{ spinning: msg.streaming }">
+                            <svg v-if="msg.streaming" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                              <path d="M12 3a9 9 0 0 1 9 9" stroke-linecap="round" />
+                              <circle cx="12" cy="12" r="9" opacity="0.2" />
+                            </svg>
+                            <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1">
+                              <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
+                            </svg>
+                          </span>
+
+                          <span class="wf-header-text">
+                            {{ msg.streaming ? currentPhaseLabel(msg) : completedWorkflowLabel(msg) }}
+                          </span>
+
+                          <span v-if="msg.streaming" class="wf-timer">
+                            {{ (msg.elapsedSec || 0).toFixed(1) }}s
+                          </span>
+
+                          <svg
+                            class="wf-chevron"
+                            :class="{ open: msg.workflowExpanded }"
+                            viewBox="0 0 24 24"
+                            width="15"
+                            height="15"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                          >
+                            <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+                          </svg>
+                        </button>
+
+                        <!-- Animated shimmer bar while waiting for first token -->
+                        <div v-if="msg.streaming && !msg.text" class="wf-shimmer-track">
+                          <div class="wf-shimmer-bar" />
+                        </div>
+
+                        <div v-if="msg.workflowExpanded" class="workflow-details">
+                          <ol class="wf-step-list">
+                            <li
+                              v-for="st in msg.steps"
+                              :key="st.step_no"
+                              class="wf-step-row"
+                              :class="st.status"
+                            >
+                              <span class="wf-node">
+                                <span v-if="st.status === 'running'" class="wf-pulse" />
+                                <svg v-else-if="st.status === 'done'" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2">
+                                  <path d="M3.5 8.5l3 3 6-6.5" stroke-linecap="round" stroke-linejoin="round" />
+                                </svg>
+                                <span v-else-if="st.status === 'warn'" class="wf-mark">!</span>
+                                <span v-else-if="st.status === 'blocked'" class="wf-mark">×</span>
+                                <span v-else class="wf-idle" />
+                              </span>
+                              <div class="wf-step-content">
+                                <div class="wf-step-head">
+                                  <span class="wf-step-name">{{ st.title }}</span>
+                                </div>
+                                <div v-if="st.summary" class="wf-step-desc">{{ st.summary }}</div>
+                              </div>
+                            </li>
+                          </ol>
+
+                          <div v-if="msg.findings?.length" class="wf-findings">
+                            <div v-for="f in msg.findings" :key="f.id" class="finding-pill" :class="{ warn: f.isError }">
+                              <span class="finding-label">{{ f.label }}</span>
+                              <span class="finding-sep">·</span>
+                              <span class="finding-val">{{ f.finding }}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Generative UI Inline Rich Cards (Bazi / Huangli / Tarot) -->
+                      <ChatRichCard v-if="msg.richCards?.length" :cards="msg.richCards" />
+
+                      <!-- Streaming / Rendered Markdown Content -->
+                      <div v-if="msg.text" class="answer-prose" :class="{ 'is-streaming': msg.streaming }" @click="onProseClick">
+                        <div class="md-body" v-html="renderMarkdown(msg.text, msg.citations)" />
+                        <span v-if="msg.streaming" class="stream-cursor" aria-hidden="true" />
+                      </div>
+                      <div v-else-if="msg.streaming" class="waiting-skeleton">
+                        <span class="skeleton-line w-85" />
+                        <span class="skeleton-line w-65" />
+                      </div>
+
+                      <!-- Verifiable Classic Sources -->
+                      <div v-if="!msg.streaming && msg.citations?.length" class="sources-row">
+                        <span class="sources-label">参考典籍</span>
+                        <button
+                          v-for="c in uniqueSources(msg.citations)"
+                          :key="c.chunk_id"
+                          class="source-chip"
+                          @click="store.inspectCitation(c.chunk_id)"
+                        >
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path d="M5 4.5h11a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 0 5 22V4.5z" />
+                            <path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H18.5" />
+                          </svg>
+                          <span>{{ c.displayLabel }}</span>
+                        </button>
+                      </div>
+
+                      <!-- Two-Step Confirmation Card -->
+                      <div
+                        v-for="act in msg.pendingActions || []"
+                        :key="act.action_id"
+                        class="confirm-box"
+                        :class="act.status"
+                      >
+                        <div class="confirm-head">
+                          <span class="confirm-title">{{ act.label }}</span>
+                          <span class="mock-tag">本地模拟存储</span>
+                        </div>
+                        <div class="confirm-desc">{{ act.summary }}</div>
+                        <div v-if="act.status === 'pending'" class="confirm-btns">
+                          <button class="btn-solid" @click="store.confirmAction(msg.id, act)">确认保存</button>
+                          <button class="btn-outline" @click="store.cancelAction(msg.id, act)">暂不保存</button>
+                        </div>
+                        <div v-else-if="act.status === 'confirmed'" class="confirm-done">
+                          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M4.5 10.5l3.5 3.5 7.5-8" stroke-linecap="round" stroke-linejoin="round" />
+                          </svg>
+                          <span>{{ act.receipt?.message || '已保存到本地模拟档案' }}</span>
+                        </div>
+                        <div v-else class="confirm-cancel">已取消保存</div>
+                      </div>
+
+                      <!-- Subtle Action Toolbar -->
+                      <div v-if="!msg.streaming && msg.text" class="msg-actions">
+                        <button class="ghost-action" @click="copyReply(msg)">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7">
+                            <rect x="9" y="9" width="11" height="11" rx="2" />
+                            <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+                          </svg>
+                          <span>{{ copiedId === msg.id ? '已复制' : '复制' }}</span>
+                        </button>
+                        <button
+                          class="ghost-action"
+                          :class="{ bookmarked: msg.bookmarked }"
+                          @click="store.toggleBookmark(msg.id, !msg.bookmarked)"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            width="14"
+                            height="14"
+                            :fill="msg.bookmarked ? 'currentColor' : 'none'"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                          >
+                            <path d="M6 4h12a1 1 0 0 1 1 1v15.5l-7-4.2-7 4.2V5a1 1 0 0 1 1-1z" stroke-linejoin="round" />
+                          </svg>
+                          <span>{{ msg.bookmarked ? '已收藏' : '收藏' }}</span>
+                        </button>
+                        <span v-if="msg.interrupted" class="interrupted-tag">已手动停止</span>
+                      </div>
+
+                      <!-- Contextual Follow-up Suggestions (only on latest completed assistant message) -->
+                      <div
+                        v-if="!msg.streaming && mIdx === messages.length - 1 && msg.followUps?.length"
+                        class="followup-row"
+                      >
+                        <button
+                          v-for="fu in msg.followUps"
+                          :key="fu"
+                          class="followup-chip"
+                          @click="store.sendMessage(fu)"
+                        >
+                          <span>{{ fu }}</span>
+                          <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7">
+                            <path d="M7 5l5 5-5 5" stroke-linecap="round" stroke-linejoin="round" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Floating Bottom Composer -->
+            <div class="composer-area">
+              <div class="composer-shell">
+                <textarea
+                  v-model="draftInput"
+                  rows="2"
+                  placeholder="输入生辰排盘、运势推演或黄历择日问题，Enter 发送，Shift + Enter 换行…"
+                  :disabled="busy"
+                  @keydown="onKeydown"
+                />
+                <div class="composer-actions">
+                  <div class="composer-left-tools">
+                    <button
+                      class="tarot-shortcut"
+                      type="button"
+                      title="打开灵感占卜台"
+                      :disabled="busy"
+                      @click="activeView = 'divination'"
+                    >
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
+                        <rect x="6" y="3.5" width="12" height="17" rx="2" />
+                        <path d="M12 8.5l1.3 2.7 2.7.7-2 1.9.5 2.7-2.5-1.3-2.5 1.3.5-2.7-2-1.9 2.7-.7z" />
+                      </svg>
+                      <span>占卜</span>
+                    </button>
+
+                    <div class="persona-seg" role="group" aria-label="AI 导师人设">
+                      <button
+                        v-for="po in PERSONA_OPTIONS"
+                        :key="po.key"
+                        type="button"
+                        class="persona-pill"
+                        :class="{ active: persona === po.key }"
+                        :title="po.tip"
+                        @click="persona = po.key"
+                      >
+                        {{ po.label }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button v-if="busy" class="stop-btn" type="button" @click="store.stopGeneration()">
+                    <span class="stop-square" />
+                    <span>停止</span>
+                  </button>
+                  <button v-else class="send-btn" type="button" :disabled="!draftInput.trim()" @click="onSend">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 19V5M6 11l6-6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            </div>
+          </Transition>
+        </main>
+
+        <!-- Toggleable Right Chart & Live Workflow Panel -->
+        <aside v-if="rightPanelVisible" class="right-panel">
+          <section class="panel-block">
+            <h3 class="panel-heading">当前会话命盘</h3>
+            <template v-if="sessionSummary?.has_profile">
+              <div class="profile-meta">
+                <span>{{ sessionSummary.profile.birth_date }}</span>
+                <span>{{ sessionSummary.profile.birth_time || '时辰未知' }}</span>
+                <span v-if="sessionSummary.profile.gender">{{ sessionSummary.profile.gender }}</span>
+                <span v-if="sessionSummary.profile.birth_place">{{ sessionSummary.profile.birth_place }}</span>
+              </div>
+
+              <div v-if="sessionSummary.bazi_summary" class="bazi-grid">
+                <div
+                  v-for="pItem in [
+                    { lbl: '年柱', val: sessionSummary.bazi_summary.pillars.year },
+                    { lbl: '月柱', val: sessionSummary.bazi_summary.pillars.month },
+                    { lbl: '日主', val: sessionSummary.bazi_summary.pillars.day, primary: true },
+                    { lbl: '时柱', val: sessionSummary.bazi_summary.pillars.time || '未知' },
+                  ]"
+                  :key="pItem.lbl"
+                  class="pillar-col"
+                  :class="{ primary: pItem.primary }"
+                >
+                  <span class="pillar-lbl">{{ pItem.lbl }}</span>
+                  <span class="pillar-val">
+                    <template v-if="pItem.val && pItem.val !== '未知'">
+                      <span :style="{ color: charColor(pItem.val[0]) }">{{ pItem.val[0] }}</span>
+                      <span :style="{ color: charColor(pItem.val[1]) }">{{ pItem.val[1] }}</span>
+                    </template>
+                    <template v-else>未知</template>
+                  </span>
+                </div>
+              </div>
+
+              <div v-if="sessionSummary.astro_summary" class="astro-strip">
+                <div class="astro-item">
+                  <span class="astro-lbl">太阳</span>
+                  <span class="astro-val">{{ sessionSummary.astro_summary.sun_sign }}</span>
+                </div>
+                <div class="astro-item">
+                  <span class="astro-lbl">月亮</span>
+                  <span class="astro-val">{{ sessionSummary.astro_summary.moon_sign }}</span>
+                </div>
+                <div class="astro-item">
+                  <span class="astro-lbl">上升</span>
+                  <span class="astro-val">{{ sessionSummary.astro_summary.asc_sign || '待补地点' }}</span>
+                </div>
+              </div>
+            </template>
+            <p v-else class="empty-hint">
+              排盘后将自动记住本次对话的已核验命盘，供后续大运、行运与黄历择日沿用。
+            </p>
+
+            <div v-if="sessionSummary?.tarot_summary" class="tarot-strip">
+              <div class="tarot-strip-head">
+                <span>最近抽牌</span>
+                <span class="tarot-seed">{{ sessionSummary.tarot_summary.spread }}</span>
+              </div>
+              <div v-for="c in sessionSummary.tarot_summary.cards" :key="c.position" class="tarot-strip-row">
+                <span class="t-pos">{{ c.position }}</span>
+                <span class="t-card">{{ c.name_zh }}（{{ c.orientation }}）</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-block">
+            <h3 class="panel-heading">推演进度</h3>
+            <ol class="side-trace">
+              <li v-for="s in steps" :key="s.step_no" class="side-trace-row" :class="s.status">
+                <span class="side-dot">
+                  <span v-if="s.status === 'running'" class="wf-pulse" />
+                  <svg v-else-if="s.status === 'done'" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <path d="M3.5 8.5l3 3 6-6.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  <span v-else-if="s.status === 'warn'">!</span>
+                  <span v-else-if="s.status === 'blocked'">×</span>
+                </span>
+                <div class="side-trace-info">
+                  <div class="side-trace-name">{{ s.title }}</div>
+                  <div v-if="s.summary" class="side-trace-desc">{{ s.summary }}</div>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Slide-over Drawer: Classic Source Reader -->
+    <div v-if="inspectedCitation" class="drawer-scrim" @click.self="inspectedCitation = null">
+      <div class="drawer-panel">
+        <div class="drawer-head">
+          <h3>{{ inspectedCitation.book }}</h3>
+          <button class="close-btn" @click="inspectedCitation = null">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+        <div class="drawer-meta" style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+          <span>{{ inspectedCitation.chapter }}</span>
+          <button
+            v-if="inspectedCitation.source_file"
+            type="button"
+            class="btn-outline sm"
+            @click="store.openKbDocument(inspectedCitation.system, inspectedCitation.source_file, inspectedCitation.chapter)"
+          >
+            在知识库中阅读全文
+          </button>
+        </div>
+        <div
+          class="drawer-excerpt md-body"
+          v-html="renderMarkdown(inspectedCitation.excerpt)"
+          @click="onDrawerLinkClick"
+        />
+      </div>
+    </div>
+
+    <!-- Slide-over Drawer: Local Archive Viewer (Mock) -->
+    <div v-if="activeDbDrawer" class="drawer-scrim" @click.self="activeDbDrawer = null">
+      <div class="drawer-panel wide">
+        <div class="drawer-head">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <h3>{{ activeDbTitle }}</h3>
+            <span class="mock-tag">本地模拟存储</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <button v-if="activeDbRows.length" class="btn-outline sm" @click="store.resetMockDb()">清空全部</button>
+            <button class="close-btn" @click="activeDbDrawer = null">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p class="drawer-sub">以下记录仅保存在本机模拟档案库中，经您二次确认后写入。</p>
+
+        <div v-if="activeDbRows.length === 0" class="empty-drawer">暂无已保存记录。</div>
+        <div v-else class="archive-list">
+          <div v-for="row in activeDbRows" :key="row.id" class="archive-row">
+            <div class="archive-main">
+              <div class="archive-title">
+                {{ row.label || row.title || `${row.target_date} ${row.activity}` }}
+              </div>
+              <div class="archive-meta">
+                <span v-if="row.bazi_summary">四柱：{{ row.bazi_summary }}</span>
+                <span v-if="row.verdict">倾向：{{ row.verdict }}</span>
+                <span v-if="row.conflict_note">{{ row.conflict_note }}</span>
+                <span v-if="row.summary">{{ row.summary }}</span>
+                <span class="receipt-code">{{ row.receipt_id }}</span>
+              </div>
+            </div>
+            <div style="display: flex; gap: 6px; flex-shrink: 0">
+              <button
+                v-if="activeDbDrawer === 'profiles'"
+                class="btn-solid sm"
+                @click="onActivateProfileFromDrawer(row.id)"
+              >
+                设为当前命盘
+              </button>
+              <button class="btn-outline sm" @click="store.deleteMockDbItem(activeDbDrawer, row.id)">删除</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Model Settings -->
+    <div v-if="showSettingsModal" class="modal-scrim" @click.self="showSettingsModal = false">
+      <div class="modal-box">
+        <div class="drawer-head">
+          <h3>模型服务设置</h3>
+          <button class="close-btn" @click="showSettingsModal = false">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="field-group">
+          <label>当前选用模型</label>
+          <select v-model="activeProviderId" class="field-input">
+            <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.label }}</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label>后端 API 地址（GitHub Pages 远程联接可选）</label>
+          <div style="display: flex; gap: 6px">
+            <input
+              v-model="apiBaseInput"
+              class="field-input"
+              style="flex: 1"
+              placeholder="同源部署留空；GitHub Pages 可填 https://你的后端域名"
+            />
+            <button type="button" class="btn-outline sm" @click="onSaveApiBase">应用</button>
+          </div>
+        </div>
+
+        <div class="divider-line" />
+
+        <div class="field-group">
+          <label>自定义服务名称</label>
+          <input v-model="providerForm.label" class="field-input" placeholder="如：DeepSeek / 通义千问" />
+        </div>
+        <div class="field-group">
+          <label>接口地址</label>
+          <input v-model="providerForm.baseUrl" class="field-input" placeholder="https://api.deepseek.com/v1" />
+        </div>
+        <div class="field-row">
+          <div class="field-group">
+            <label>模型名称</label>
+            <input v-model="providerForm.model" class="field-input" placeholder="deepseek-chat" />
+          </div>
+          <div class="field-group">
+            <label>接口协议</label>
+            <select v-model="providerForm.wireApi" class="field-input">
+              <option value="chat">Chat Completions</option>
+              <option value="responses">Responses</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <label>API Key</label>
+          <input v-model="providerForm.apiKey" type="password" class="field-input" placeholder="sk-..." />
+        </div>
+
+        <div v-if="providerStatus" class="status-note">{{ providerStatus }}</div>
+
+        <div class="confirm-btns" style="margin-top: 14px; justify-content: flex-end">
+          <button class="btn-outline" @click="showSettingsModal = false">关闭</button>
+          <button class="btn-solid" @click="onSaveProvider">保存并测试</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- First-Visit 3-Step Onboarding Wizard -->
+    <OnboardingWizard
+      :open="showOnboarding"
+      @close="showOnboarding = false"
+      @completed="onOnboardingComplete"
+    />
+
+    <!-- Mobile Native Bottom Tab Bar (< 768px) -->
+    <nav class="mobile-bottom-bar" aria-label="移动端底部导航">
+      <button type="button" class="mb-tab" :class="{ active: activeView === 'daily' }" @click="onStudioNavClick('daily')">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75">
+          <circle cx="12" cy="12" r="4.2" />
+          <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6l-1.5 1.5M7.1 16.9l-1.5 1.5" stroke-linecap="round" />
+        </svg>
+        <span>今日</span>
+      </button>
+      <button type="button" class="mb-tab" :class="{ active: activeView === 'natal' }" @click="onStudioNavClick('natal')">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 3.5v17M3.5 12h17" />
+        </svg>
+        <span>排盘</span>
+      </button>
+      <button type="button" class="mb-tab" :class="{ active: activeView === 'report' }" @click="onStudioNavClick('report')">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75">
+          <path d="M6 3.5h9l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" />
+          <path d="M14.5 3.5V8H19M8.5 12.5h7M8.5 16h5" stroke-linecap="round" />
+        </svg>
+        <span>报告</span>
+      </button>
+      <button type="button" class="mb-tab" :class="{ active: activeView === 'chat' }" @click="onStudioNavClick('chat')">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75">
+          <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.8A8 8 0 1 1 21 12z" stroke-linejoin="round" />
+        </svg>
+        <span>AI</span>
+      </button>
+      <button type="button" class="mb-tab" :class="{ active: activeView === 'profile' }" @click="onStudioNavClick('profile')">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75">
+          <circle cx="12" cy="8.5" r="3.5" />
+          <path d="M5.5 19.5c1.2-3.2 3.8-4.8 6.5-4.8s5.3 1.6 6.5 4.8" stroke-linecap="round" />
+        </svg>
+        <span>我的</span>
+      </button>
+    </nav>
+  </div>
+</template>
+
+<style scoped>
+.app-shell {
+  display: flex;
+  height: 100vh;
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+
+/* Left Sidebar */
+.sidebar {
+  width: 248px;
+  flex-shrink: 0;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px;
+  transition: width 0.24s var(--ease-spring), padding 0.24s var(--ease-spring), opacity 0.18s ease;
+  overflow: hidden;
+}
+
+.sidebar.collapsed {
+  width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  border-right-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sidebar-toggle-circle {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.sidebar-toggle-circle:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+  background: var(--jade-50);
+}
+
+.chat-view-col {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.composer-left-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.persona-seg {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.persona-pill {
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.persona-pill:hover {
+  color: var(--jade-900);
+}
+
+.persona-pill.active {
+  background: var(--jade-900);
+  color: #fff;
+  font-weight: 600;
+}
+
+.ghost-action.bookmarked {
+  color: var(--jade-900);
+  background: var(--jade-50);
+}
+
+.sidebar-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 6px;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--jade-900);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brand-name {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--jade-950);
+  letter-spacing: 0.04em;
+}
+
+.new-chat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-900);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.new-chat-btn:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+  background: var(--jade-50);
+}
+
+.sidebar-scroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 0;
+}
+
+.side-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.group-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 4px;
+}
+
+.group-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-500);
+  padding: 0 8px 4px;
+}
+
+.group-title-row .group-title {
+  padding: 0;
+}
+
+.mock-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--jade-900);
+  background: var(--jade-100);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.side-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ink-700);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+}
+
+.side-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-900);
+}
+
+.side-btn.active {
+  background: var(--jade-100);
+  color: var(--jade-950);
+  font-weight: 600;
+}
+
+.badge-num {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-500);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 18px;
+}
+
+.chat-history-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  color: var(--ink-700);
+  font-size: 13px;
+  transition: background 0.15s;
+}
+
+.chat-history-item:hover {
+  background: var(--bg-hover);
+}
+
+.chat-history-item.active {
+  background: var(--bg-surface);
+  color: var(--ink-900);
+  font-weight: 600;
+  border: 1px solid var(--border-hairline);
+}
+
+.chat-history-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-del-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-400);
+  padding: 2px;
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0;
+  display: inline-flex;
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.chat-history-item:hover .chat-del-btn {
+  opacity: 1;
+}
+
+.chat-del-btn:hover {
+  color: var(--red-700);
+}
+
+.sidebar-bottom {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* Main Column */
+.main-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  height: 54px;
+  padding: 0 22px;
+  background: rgba(247, 246, 242, 0.88);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.topbar-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.back-chat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.back-chat-pill:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+  background: var(--jade-50);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.notice-pill {
+  font-size: 12px;
+  color: var(--ink-500);
+  background: var(--bg-sidebar);
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.panel-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.panel-toggle-btn.active,
+.panel-toggle-btn:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+}
+
+.content-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.content-split.has-right {
+  grid-template-columns: minmax(0, 1fr) 296px;
+}
+
+/* Center Chat Stage */
+.chat-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.tarot-container {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.chat-feed {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px 16px;
+}
+
+/* Welcome View */
+.welcome-stage {
+  max-width: 720px;
+  margin: 6vh auto 0;
+  text-align: center;
+  animation: fade-rise 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.welcome-emblem {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 18px;
+  border-radius: 16px;
+  background: var(--jade-100);
+  color: var(--jade-900);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.welcome-heading {
+  margin: 0 0 10px;
+  font-family: var(--font-serif);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--jade-950);
+}
+
+.welcome-copy {
+  margin: 0 auto 30px;
+  max-width: 540px;
+  color: var(--ink-500);
+  font-size: 14.5px;
+}
+
+.prompt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  text-align: left;
+}
+
+.prompt-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s, transform 0.18s;
+}
+
+.prompt-card:hover {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+  transform: translateY(-1px);
+}
+
+.prompt-card-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-900);
+  margin-bottom: 5px;
+}
+
+.prompt-card-desc {
+  font-size: 12.5px;
+  color: var(--ink-500);
+  line-height: 1.55;
+}
+
+/* Conversation Thread */
+.thread-wrap {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.user-msg {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.user-bubble {
+  max-width: 78%;
+  background: #e9e6dc;
+  color: var(--ink-900);
+  border-radius: 16px 16px 4px 16px;
+  padding: 11px 16px;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.assistant-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ai-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--jade-900);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ai-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Dynamic Inline Workflow Box */
+.workflow-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: border-color 0.2s;
+}
+
+.workflow-box.running {
+  border-color: rgba(27, 99, 92, 0.42);
+}
+
+.workflow-header {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  color: var(--ink-700);
+  font-size: 13px;
+  text-align: left;
+}
+
+.workflow-header:hover {
+  background: var(--bg-subtle);
+}
+
+.wf-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--jade-700);
+  flex-shrink: 0;
+}
+
+.wf-status-icon.spinning svg {
+  animation: spin-slow 1.1s linear infinite;
+}
+
+.wf-header-text {
+  flex: 1;
+  font-weight: 500;
+  color: var(--ink-900);
+}
+
+.wf-timer {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--jade-700);
+  font-weight: 600;
+}
+
+.wf-chevron {
+  color: var(--ink-400);
+  transition: transform 0.18s;
+}
+
+.wf-chevron.open {
+  transform: rotate(180deg);
+}
+
+.wf-shimmer-track {
+  height: 2px;
+  width: 100%;
+  background: var(--jade-100);
+  overflow: hidden;
+}
+
+.wf-shimmer-bar {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, transparent 0%, var(--jade-700) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: shimmer-slide 1.6s ease-in-out infinite;
+}
+
+.workflow-details {
+  padding: 6px 14px 12px;
+  border-top: 1px solid var(--border-hairline);
+  background: #fcfbf8;
+}
+
+.wf-step-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12.5px;
+}
+
+.wf-node {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  background: var(--bg-sidebar);
+  color: var(--ink-400);
+}
+
+.wf-step-row.done .wf-node {
+  background: var(--jade-100);
+  color: var(--jade-700);
+}
+
+.wf-step-row.running .wf-node {
+  background: var(--jade-100);
+}
+
+.wf-step-row.warn .wf-node {
+  background: var(--amber-100);
+  color: var(--amber-700);
+}
+
+.wf-step-row.blocked .wf-node {
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+.wf-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--jade-700);
+  animation: pulse-jade 1.1s ease-in-out infinite;
+}
+
+.wf-idle {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.wf-mark {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.wf-step-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.wf-step-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-step-name {
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.wf-step-row.pending .wf-step-name,
+.wf-step-row.skipped .wf-step-name {
+  color: var(--ink-400);
+  font-weight: 400;
+}
+
+.wf-step-time {
+  font-size: 11px;
+  color: var(--ink-400);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-step-desc {
+  font-size: 12px;
+  color: var(--ink-500);
+  margin-top: 1px;
+}
+
+.wf-findings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.finding-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--jade-50);
+  color: var(--jade-900);
+}
+
+.finding-pill.warn {
+  background: var(--amber-100);
+  color: var(--amber-700);
+}
+
+.finding-label {
+  font-weight: 600;
+}
+
+.finding-sep {
+  opacity: 0.45;
+}
+
+/* Streaming Answer Prose */
+.answer-prose {
+  position: relative;
+  padding: 2px 2px 0;
+}
+
+.stream-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 15px;
+  background: var(--jade-700);
+  vertical-align: text-bottom;
+  margin-left: 2px;
+  animation: blink-caret 0.9s steps(1) infinite;
+}
+
+.waiting-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--bg-sidebar) 25%, #e5e2d8 50%, var(--bg-sidebar) 75%);
+  background-size: 200% 100%;
+  animation: shimmer-slide 1.5s linear infinite;
+}
+
+.skeleton-line.w-85 {
+  width: 85%;
+}
+
+.skeleton-line.w-65 {
+  width: 62%;
+}
+
+/* Sources Row */
+.sources-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.sources-label {
+  font-size: 12px;
+  color: var(--ink-500);
+  margin-right: 2px;
+}
+
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--jade-900);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.source-chip:hover {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+}
+
+/* Two-Step Confirmation Card */
+.confirm-box {
+  max-width: 480px;
+  background: var(--bg-surface);
+  border: 1px solid var(--jade-700);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.confirm-box.confirmed {
+  border-color: #9dc5bf;
+  background: var(--jade-50);
+}
+
+.confirm-box.cancelled {
+  border-color: var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.confirm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.confirm-title {
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.confirm-desc {
+  font-size: 13.5px;
+  color: var(--ink-700);
+  margin-bottom: 12px;
+}
+
+.confirm-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-solid {
+  background: var(--jade-700);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-solid:hover {
+  background: var(--jade-900);
+}
+
+.btn-outline {
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 7px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.btn-outline.sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.btn-outline:hover {
+  border-color: var(--ink-700);
+  color: var(--ink-900);
+}
+
+.confirm-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--jade-900);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.confirm-cancel {
+  font-size: 13px;
+  color: var(--ink-500);
+}
+
+/* Message Footer Actions & Followups */
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ghost-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--ink-400);
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ghost-action:hover {
+  background: var(--bg-hover);
+  color: var(--ink-900);
+}
+
+.interrupted-tag {
+  font-size: 12px;
+  color: var(--amber-700);
+}
+
+.followup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.followup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.followup-chip:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+  background: var(--jade-50);
+}
+
+/* Bottom Floating Composer */
+.composer-area {
+  padding: 12px 28px 20px;
+}
+
+.composer-shell {
+  max-width: 780px;
+  margin: 0 auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 10px 12px 10px 16px;
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s;
+}
+
+.composer-shell:focus-within {
+  border-color: var(--jade-700);
+}
+
+.composer-shell textarea {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--ink-900);
+}
+
+.composer-shell textarea::placeholder {
+  color: var(--ink-400);
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tarot-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: var(--bg-subtle);
+  color: var(--ink-700);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.tarot-shortcut:hover:not(:disabled) {
+  background: var(--jade-100);
+  color: var(--jade-900);
+}
+
+.send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: none;
+  background: var(--jade-700);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.send-btn:hover:not(:disabled) {
+  background: var(--jade-900);
+}
+
+.send-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.stop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-900);
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stop-btn:hover {
+  border-color: var(--red-700);
+  color: var(--red-700);
+}
+
+.stop-square {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+/* Right Chart & Workflow Panel */
+.right-panel {
+  background: var(--bg-subtle);
+  border-left: 1px solid var(--border-hairline);
+  padding: 18px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.panel-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.panel-heading {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--jade-950);
+}
+
+.profile-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.bazi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.pillar-col {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.pillar-col.primary {
+  background: var(--jade-50);
+  border-color: var(--jade-700);
+}
+
+.pillar-lbl {
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+
+.pillar-val {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.pillar-col.primary .pillar-val {
+  color: var(--jade-900);
+}
+
+.astro-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.astro-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 9px;
+  padding: 7px 6px;
+  text-align: center;
+}
+
+.astro-lbl {
+  display: block;
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+
+.astro-val {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.empty-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-400);
+  line-height: 1.55;
+}
+
+.tarot-strip {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+
+.tarot-strip-head {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  color: var(--jade-900);
+  margin-bottom: 6px;
+}
+
+.tarot-seed {
+  color: var(--ink-400);
+  font-weight: 400;
+}
+
+.tarot-strip-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+
+.t-pos {
+  color: var(--ink-500);
+}
+
+.t-card {
+  color: var(--ink-900);
+  font-weight: 500;
+}
+
+.side-trace {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.side-trace-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.side-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-sidebar);
+  color: var(--ink-400);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.side-trace-row.done .side-dot {
+  background: var(--jade-100);
+  color: var(--jade-700);
+}
+
+.side-trace-row.running .side-dot {
+  background: var(--jade-100);
+}
+
+.side-trace-row.warn .side-dot {
+  background: var(--amber-100);
+  color: var(--amber-700);
+}
+
+.side-trace-row.blocked .side-dot {
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+.side-trace-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.side-trace-row.pending .side-trace-name,
+.side-trace-row.skipped .side-trace-name {
+  color: var(--ink-400);
+  font-weight: 400;
+}
+
+.side-trace-desc {
+  font-size: 11.5px;
+  color: var(--ink-500);
+  margin-top: 1px;
+  line-height: 1.45;
+}
+
+/* Slide-over Drawers & Modals */
+.drawer-scrim,
+.modal-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(18, 30, 27, 0.36);
+  display: flex;
+  z-index: 120;
+}
+
+.drawer-scrim {
+  justify-content: flex-end;
+}
+
+.modal-scrim {
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.drawer-panel {
+  width: 100%;
+  max-width: 480px;
+  height: 100%;
+  background: var(--bg-surface);
+  padding: 22px 24px;
+  overflow-y: auto;
+  box-shadow: var(--shadow-modal);
+}
+
+.drawer-panel.wide {
+  max-width: 560px;
+}
+
+.modal-box {
+  width: 100%;
+  max-width: 480px;
+  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-modal);
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.drawer-head h3 {
+  margin: 0;
+  font-size: 16.5px;
+  color: var(--jade-950);
+}
+
+.close-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  padding: 4px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+}
+
+.close-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-900);
+}
+
+.drawer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-500);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 14px;
+}
+
+.source-id-tag,
+.receipt-code {
+  font-size: 11px;
+  color: var(--ink-400);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.drawer-excerpt {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-size: 14px;
+  color: var(--ink-900);
+}
+
+.drawer-sub {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.empty-drawer {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--ink-400);
+  font-size: 13.5px;
+}
+
+.archive-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.archive-row {
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.archive-title {
+  font-weight: 600;
+  color: var(--ink-900);
+  margin-bottom: 4px;
+}
+
+.archive-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.field-group label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-700);
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.field-input {
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 8px 11px;
+  font-size: 13.5px;
+  color: var(--ink-900);
+  background: var(--bg-surface);
+}
+
+.divider-line {
+  height: 1px;
+  background: var(--border-hairline);
+  margin: 14px 0;
+}
+
+.status-note {
+  font-size: 12.5px;
+  color: var(--jade-900);
+  background: var(--jade-50);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.pages-backend-banner {
+  background: var(--amber-100);
+  border-bottom: 1px solid #e7d1a7;
+  color: #6b4a16;
+  padding: 8px 18px;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mobile-scrim {
+  display: none;
+}
+
+.mobile-bottom-bar {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .content-split.has-right {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .right-panel {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .mobile-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 35, 32, 0.36);
+    z-index: 65;
+  }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 260px;
+    z-index: 70;
+    transform: translateX(-105%);
+    transition: transform 0.24s var(--ease-spring);
+    box-shadow: var(--shadow-modal);
+  }
+  .sidebar.collapsed {
+    width: 260px;
+    padding: 14px 12px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sidebar.mobile-open {
+    transform: translateX(0);
+  }
+  .notice-pill {
+    display: none;
+  }
+  .prompt-grid {
+    grid-template-columns: 1fr;
+  }
+  .chat-stage {
+    padding-bottom: 62px;
+  }
+  .mobile-bottom-bar {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 60px;
+    padding-bottom: env(safe-area-inset-bottom, 0);
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border-hairline);
+    z-index: 60;
+  }
+  .mb-tab {
+    border: none;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--ink-500);
+    font-size: 10.5px;
+    cursor: pointer;
+    padding: 4px 0;
+  }
+  .mb-tab.active {
+    color: var(--jade-900);
+    font-weight: 700;
+  }
+}
+
+@media print {
+  .sidebar,
+  .topbar,
+  .right-panel,
+  .mobile-bottom-bar,
+  .mobile-scrim {
+    display: none !important;
+  }
+  .app-shell,
+  .main-column,
+  .content-split,
+  .chat-stage {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+}
+</style>

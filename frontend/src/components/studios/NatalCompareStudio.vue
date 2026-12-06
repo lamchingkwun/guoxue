@@ -1,0 +1,1254 @@
+<script setup>
+import { ref, computed } from 'vue';
+import { useAgentStore } from '../../stores/agent.js';
+import { charStyle } from '../../utils/wuxing.js';
+import AstroWheelSvg from '../visuals/AstroWheelSvg.vue';
+import ZiweiGridChart from '../visuals/ZiweiGridChart.vue';
+import CityPicker from '../common/CityPicker.vue';
+import ChineseBirthPicker from '../common/ChineseBirthPicker.vue';
+
+const emit = defineEmits(['open-chat', 'open-fortune', 'open-report']);
+const store = useAgentStore();
+
+const calendar = ref('solar');
+const birthDate = ref('1998-05-12');
+const isLeapMonth = ref(false);
+const birthTime = ref('08:30');
+const timeUnknown = ref(false);
+const gender = ref('male');
+const birthPlace = ref('广州');
+const includeBazi = ref(true);
+const includeAstro = ref(true);
+const includeZiwei = ref(true);
+
+const showAdvanced = ref(false);
+const useTrueSolarTime = ref(false);
+const lateZiNextDay = ref(false);
+const dstAdjust = ref(false);
+
+const loading = ref(false);
+const errorText = ref('');
+const result = ref(null);
+const pendingSave = ref(null);
+const permSavedMsg = ref('');
+const savingPerm = ref(false);
+
+// Birth-Hour Calibration Modal State
+const showCalibrate = ref(false);
+const calPeriod = ref('morning');
+const calLoading = ref(false);
+const calResult = ref(null);
+const calError = ref('');
+
+const PERIOD_OPTS = [
+  { key: 'dawn', label: '凌晨', sub: '23:00–04:59' },
+  { key: 'morning', label: '上午', sub: '05:00–10:59' },
+  { key: 'afternoon', label: '下午', sub: '11:00–16:59' },
+  { key: 'evening', label: '晚间', sub: '17:00–22:59' },
+];
+
+const WUXING_META = [
+  { key: '木', color: '#2d7a5e' },
+  { key: '火', color: '#c4513f' },
+  { key: '土', color: '#a87d39' },
+  { key: '金', color: '#7a8288' },
+  { key: '水', color: '#2f6b8f' },
+];
+
+const PLANET_CN = {
+  Sun: '太阳', Moon: '月亮', Mercury: '水星', Venus: '金星', Mars: '火星',
+  Jupiter: '木星', Saturn: '土星', Uranus: '天王星', Neptune: '海王星', Pluto: '冥王星',
+};
+
+const maxWuxing = computed(() => {
+  const dist = result.value?.bazi?.wangshuai_inputs?.wuxing_strength;
+  if (!dist) return 1;
+  return Math.max(1, ...Object.values(dist));
+});
+
+const astroPlanetRows = computed(() => {
+  const planets = result.value?.astro?.planets;
+  if (!planets) return [];
+  return Object.entries(planets)
+    .filter(([k]) => PLANET_CN[k])
+    .map(([k, v]) => ({
+      key: k,
+      name: PLANET_CN[k],
+      sign: v.sign_cn || v.sign,
+      formatted: v.formatted,
+      house: v.house ? `第 ${v.house} 宫` : '—',
+      retro: v.retrograde ? '逆行' : v.stationary ? '留' : '顺行',
+    }));
+});
+
+async function runCalculate() {
+  errorText.value = '';
+  pendingSave.value = null;
+  permSavedMsg.value = '';
+  if (!birthDate.value) {
+    errorText.value = '请填写出生日期。';
+    return;
+  }
+  loading.value = true;
+  try {
+    const data = await store.calcNatalDirect({
+      calendar: calendar.value,
+      birth_date: birthDate.value,
+      is_leap_month: calendar.value === 'lunar' ? isLeapMonth.value : false,
+      birth_time: timeUnknown.value ? null : birthTime.value || null,
+      gender: gender.value,
+      birth_place: birthPlace.value.trim() || null,
+      include_bazi: includeBazi.value,
+      include_astro: includeAstro.value,
+      include_ziwei: includeZiwei.value,
+      use_true_solar_time: useTrueSolarTime.value,
+      late_zi_mode: lateZiNextDay.value ? 'next_day' : 'same_day',
+      dst_adjust: dstAdjust.value,
+    });
+    result.value = data;
+  } catch (err) {
+    errorText.value = err.message || '排盘失败，请核对出生信息。';
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function openCalibrator() {
+  showCalibrate.value = true;
+  await runCalibrate(calPeriod.value);
+}
+
+async function runCalibrate(periodKey) {
+  calPeriod.value = periodKey;
+  calError.value = '';
+  calLoading.value = true;
+  try {
+    calResult.value = await store.calibrateHourDirect({
+      calendar: calendar.value,
+      birth_date: birthDate.value,
+      is_leap_month: calendar.value === 'lunar' ? isLeapMonth.value : false,
+      gender: gender.value,
+      period: periodKey,
+    });
+  } catch (err) {
+    calError.value = err.message || '时辰校准失败。';
+  } finally {
+    calLoading.value = false;
+  }
+}
+
+async function applyCalibratedCandidate(cand) {
+  timeUnknown.value = false;
+  birthTime.value = cand.sample_time;
+  showCalibrate.value = false;
+  await runCalculate();
+}
+
+async function saveToPermanentProfile() {
+  if (!result.value) return;
+  savingPerm.value = true;
+  permSavedMsg.value = '';
+  try {
+    const bz = result.value.bazi;
+    const saved = await store.saveAppProfile({
+      name: `${birthPlace.value.trim() || '我的'}命盘 (${bz?.solar || birthDate.value})`,
+      relation_tag: '自己',
+      is_primary: store.appProfiles.length === 0,
+      calendar: calendar.value,
+      birth_date: birthDate.value,
+      is_leap_month: calendar.value === 'lunar' ? isLeapMonth.value : false,
+      birth_time: timeUnknown.value ? null : birthTime.value,
+      gender: gender.value,
+      birth_place: birthPlace.value.trim() || null,
+      use_true_solar_time: useTrueSolarTime.value,
+      late_zi_mode: lateZiNextDay.value ? 'next_day' : 'same_day',
+      dst_adjust: dstAdjust.value,
+    });
+    if (saved?.id) {
+      await store.activateAppProfile(saved.id);
+    }
+    permSavedMsg.value = `已永久保存「${saved.name}」至个人中心，刷新与重启均保留。`;
+  } catch (err) {
+    permSavedMsg.value = err.message || '保存失败';
+  } finally {
+    savingPerm.value = false;
+  }
+}
+
+async function proposeSaveProfile() {
+  if (!result.value) return;
+  const bz = result.value.bazi;
+  const ast = result.value.astro;
+  const baziSummary = bz ? [bz.bazi.year, bz.bazi.month, bz.bazi.day, bz.bazi.time || '未知'].join(' ') : '';
+  const astroSummary = ast?.summary ? `太阳${ast.summary.sun_sign} 月亮${ast.summary.moon_sign}` : '';
+  pendingSave.value = await store.proposeWriteDirect('mock_save_profile', {
+    label: `${bz?.solar || birthDate.value} 命盘`,
+    calendar: calendar.value,
+    birth_date: bz?.solar || birthDate.value,
+    birth_time: timeUnknown.value ? null : birthTime.value,
+    gender: gender.value === 'male' ? '男' : gender.value === 'female' ? '女' : gender.value,
+    birth_place: birthPlace.value.trim() || null,
+    bazi_summary: baziSummary,
+    astro_summary: astroSummary,
+  });
+}
+
+async function confirmSave() {
+  if (!pendingSave.value) return;
+  const res = await store.confirmDirectAction(pendingSave.value);
+  if (res) {
+    pendingSave.value = { ...pendingSave.value, status: 'confirmed', receipt: res.receipt };
+  }
+}
+
+async function cancelSave() {
+  if (!pendingSave.value) return;
+  await store.cancelDirectAction(pendingSave.value);
+  pendingSave.value = { ...pendingSave.value, status: 'cancelled' };
+}
+
+function openPanoramicReport() {
+  emit('open-report', {
+    name: `${birthPlace.value.trim() || '我的'}命盘`,
+    calendar: calendar.value,
+    birth_date: birthDate.value,
+    is_leap_month: calendar.value === 'lunar' ? isLeapMonth.value : false,
+    birth_time: timeUnknown.value ? null : birthTime.value,
+    gender: gender.value,
+    birth_place: birthPlace.value.trim() || null,
+    use_true_solar_time: useTrueSolarTime.value,
+    late_zi_mode: lateZiNextDay.value ? 'next_day' : 'same_day',
+    dst_adjust: dstAdjust.value,
+  });
+}
+
+function askAiDeepReading() {
+  const calStr = calendar.value === 'lunar' ? `农历${isLeapMonth.value ? '闰' : ''}` : '公历';
+  const timeStr = timeUnknown.value ? '时辰未知' : birthTime.value;
+  const gStr = gender.value === 'male' ? '男' : '女';
+  const placeStr = birthPlace.value.trim() ? `，${birthPlace.value.trim()}出生` : '';
+  const zwHint = result.value?.ziwei
+    ? `（紫微${result.value.ziwei.bureau}、命宫${result.value.ziwei.ming_summary}）`
+    : '';
+  const prompt = `${calStr} ${birthDate.value} ${timeStr}，${gStr}${placeStr}${zwHint}。请结合刚排出的八字、紫微与占星本命盘，援引典籍出处用通俗易懂的话深度解读性格与事业主题，并说明不同体系的视角互补。`;
+  emit('open-chat', prompt);
+}
+</script>
+
+<template>
+  <div class="studio-page">
+    <div class="studio-head">
+      <div>
+        <h2>三盘对照工作台</h2>
+        <p>同步推算四柱八字、紫微斗数十二宫与西洋占星本命盘，结果即时同步至全站供推运、择日与全景报告沿用。</p>
+      </div>
+      <button type="button" class="btn-outline sm" @click="openCalibrator">
+        不确定出生时辰？时辰校准
+      </button>
+    </div>
+
+    <!-- Structured Input Form with Custom ChineseBirthPicker -->
+    <form class="studio-form" @submit.prevent="runCalculate">
+      <ChineseBirthPicker
+        v-model:calendar="calendar"
+        v-model:birth-date="birthDate"
+        v-model:is-leap-month="isLeapMonth"
+        v-model:birth-time="birthTime"
+        v-model:time-unknown="timeUnknown"
+      />
+
+      <div class="form-row-bottom">
+        <div class="field">
+          <label>性别</label>
+          <div class="seg-group">
+            <button type="button" :class="{ active: gender === 'male' }" @click="gender = 'male'">男 · 乾造</button>
+            <button type="button" :class="{ active: gender === 'female' }" @click="gender = 'female'">女 · 坤造</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>出生城市</label>
+          <CityPicker v-model="birthPlace" placeholder="搜索或下拉选择出生城市" />
+        </div>
+
+        <div class="field action-field">
+          <label>排盘体系</label>
+          <div class="inline-row">
+            <label class="check-inline"><input v-model="includeBazi" type="checkbox" /><span>八字</span></label>
+            <label class="check-inline"><input v-model="includeZiwei" type="checkbox" /><span>紫微</span></label>
+            <label class="check-inline"><input v-model="includeAstro" type="checkbox" /><span>占星</span></label>
+            <button class="btn-solid" type="submit" :disabled="loading || (!includeBazi && !includeAstro && !includeZiwei)">
+              {{ loading ? '排盘中…' : '立即排盘' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Advanced Settings -->
+      <div class="adv-wrap">
+        <button type="button" class="adv-toggle" @click="showAdvanced = !showAdvanced">
+          <span>高级排盘设置（真太阳时 / 晚子时 / 夏令时）</span>
+          <svg
+            viewBox="0 0 20 20"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            :style="{ transform: showAdvanced ? 'rotate(180deg)' : 'none', transition: 'transform 0.16s ease' }"
+          >
+            <path d="M5 7.5l5 5 5-5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <div v-if="showAdvanced" class="adv-panel">
+          <label class="adv-check">
+            <input v-model="useTrueSolarTime" type="checkbox" />
+            <span>
+              <strong>开启经度真太阳时</strong>
+              <em>按出生城市经度相对东经 120° 自动修正分钟差</em>
+            </span>
+          </label>
+          <label class="adv-check">
+            <input v-model="lateZiNextDay" type="checkbox" />
+            <span>
+              <strong>晚子时（23:00–23:59）日柱算次日</strong>
+              <em>关闭时采用早晚子时法（日柱不换、时干按次日五鼠遁）</em>
+            </span>
+          </label>
+          <label class="adv-check">
+            <input v-model="dstAdjust" type="checkbox" />
+            <span>
+              <strong>夏令时校正（-1 小时）</strong>
+              <em>适用于 1986–1991 年中国夏令时期间或海外夏令时出生</em>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div v-if="errorText" class="err-banner">{{ errorText }}</div>
+    </form>
+
+    <!-- Results Stack -->
+    <div v-if="result" class="result-stack">
+      <!-- Action Strip -->
+      <div class="result-toolbar">
+        <button class="btn-solid" @click="askAiDeepReading">AI 深度典籍解读</button>
+        <button class="btn-outline" @click="openPanoramicReport">生成全景深度报告</button>
+        <button class="btn-outline" @click="emit('open-fortune')">继续推演大运与行运</button>
+        <button class="btn-outline" :disabled="savingPerm" @click="saveToPermanentProfile">
+          {{ savingPerm ? '保存中…' : '永久保存到个人中心' }}
+        </button>
+        <button class="btn-outline" @click="proposeSaveProfile">存入模拟档案</button>
+      </div>
+
+      <div v-if="permSavedMsg" class="perm-ok-banner">{{ permSavedMsg }}</div>
+
+      <!-- Two-Step Confirmation Card -->
+      <div v-if="pendingSave" class="confirm-banner" :class="pendingSave.status">
+        <div class="confirm-info">
+          <strong>{{ pendingSave.label }}</strong>
+          <span>{{ pendingSave.summary }}</span>
+        </div>
+        <div v-if="pendingSave.status === 'pending'" class="confirm-btns">
+          <button class="btn-solid sm" @click="confirmSave">确认保存</button>
+          <button class="btn-outline sm" @click="cancelSave">暂不保存</button>
+        </div>
+        <div v-else-if="pendingSave.status === 'confirmed'" class="ok-text">
+          {{ pendingSave.receipt?.message }}
+        </div>
+        <div v-else class="muted-text">已取消保存</div>
+      </div>
+
+      <!-- 1. Bazi & Astro Side-by-Side Grid -->
+      <div class="dual-grid">
+        <!-- Bazi Panel -->
+        <section v-if="result.bazi" class="panel-card">
+          <div class="card-head">
+            <h3>四柱八字命盘</h3>
+            <span class="meta-pill">
+              农历 {{ result.bazi.lunar.year_ganzhi }}年 {{ result.bazi.lunar.month_chinese }}{{ result.bazi.lunar.day_chinese }} · 属{{ result.bazi.zodiac }}
+            </span>
+          </div>
+
+          <div class="pillar-table-wrap">
+            <table class="pillar-table">
+              <thead>
+                <tr>
+                  <th>项</th>
+                  <th>年柱</th>
+                  <th>月柱</th>
+                  <th class="dm-col">日柱（日主）</th>
+                  <th>时柱</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="row-lbl">干支</td>
+                  <td v-for="colKey in ['year', 'month', 'day', 'time']" :key="colKey" class="gz-cell" :class="{ 'dm-col': colKey === 'day' }">
+                    <div v-if="result.bazi.bazi[colKey]" class="wx-gz-pair">
+                      <span class="wx-ch" :style="charStyle(result.bazi.bazi[colKey][0])">{{ result.bazi.bazi[colKey][0] }}</span>
+                      <span class="wx-ch" :style="charStyle(result.bazi.bazi[colKey][1])">{{ result.bazi.bazi[colKey][1] }}</span>
+                    </div>
+                    <span v-else class="muted-text">未知</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="row-lbl">十神</td>
+                  <td>{{ result.bazi.pillars.year.shishen_gan }}</td>
+                  <td>{{ result.bazi.pillars.month.shishen_gan }}</td>
+                  <td class="dm-col">日主({{ result.bazi.day_master.yinyang }}{{ result.bazi.day_master.wuxing }})</td>
+                  <td>{{ result.bazi.pillars.time?.shishen_gan || '—' }}</td>
+                </tr>
+                <tr>
+                  <td class="row-lbl">藏干</td>
+                  <td>{{ result.bazi.pillars.year.hide_gan.join(' · ') }}</td>
+                  <td>{{ result.bazi.pillars.month.hide_gan.join(' · ') }}</td>
+                  <td class="dm-col">{{ result.bazi.pillars.day.hide_gan.join(' · ') }}</td>
+                  <td>{{ result.bazi.pillars.time ? result.bazi.pillars.time.hide_gan.join(' · ') : '—' }}</td>
+                </tr>
+                <tr>
+                  <td class="row-lbl">纳音</td>
+                  <td>{{ result.bazi.pillars.year.nayin }}</td>
+                  <td>{{ result.bazi.pillars.month.nayin }}</td>
+                  <td class="dm-col">{{ result.bazi.pillars.day.nayin }}</td>
+                  <td>{{ result.bazi.pillars.time?.nayin || '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Five Elements Bars -->
+          <div class="sub-block">
+            <div class="sub-title">
+              <span>五行力量分布（加权）</span>
+              <span class="sub-note">
+                月令 {{ result.bazi.wangshuai_inputs.month_zhi }}月（{{ result.bazi.wangshuai_inputs.de_ling ? '日主得令' : '日主不得令' }}）· 旬空 {{ result.bazi.xun_kong }}
+              </span>
+            </div>
+            <div class="wx-bars">
+              <div v-for="wx in WUXING_META" :key="wx.key" class="wx-row">
+                <span class="wx-name">{{ wx.key }}</span>
+                <div class="wx-track">
+                  <div
+                    class="wx-fill"
+                    :style="{
+                      width: `${Math.min(100, ((result.bazi.wangshuai_inputs.wuxing_strength[wx.key] || 0) / maxWuxing) * 100)}%`,
+                      background: wx.color,
+                    }"
+                  />
+                </div>
+                <span class="wx-val">{{ result.bazi.wangshuai_inputs.wuxing_strength[wx.key] }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="tag-strip">
+            <span class="info-chip">驿马：{{ result.bazi.shensha.yima.zhi }}（{{ result.bazi.shensha.yima.present ? '命中见' : '未见' }}）</span>
+            <span class="info-chip">天乙贵人：{{ result.bazi.shensha.tianyi.zhi.join('/') }}（{{ result.bazi.shensha.tianyi.present.join('、') || '未见' }}）</span>
+            <span class="info-chip">桃花：{{ result.bazi.shensha.taohua.zhi }}</span>
+            <span class="info-chip">文昌：{{ result.bazi.shensha.wenchang.zhi }}</span>
+          </div>
+
+          <div v-if="result.bazi.warnings?.length" class="warn-list">
+            <div v-for="w in result.bazi.warnings" :key="w" class="warn-item">{{ w }}</div>
+          </div>
+        </section>
+
+        <!-- Astrology Panel -->
+        <section v-if="result.astro" class="panel-card">
+          <div class="card-head">
+            <h3>西洋占星本命盘</h3>
+            <span class="meta-pill">
+              {{ result.astro.summary.has_houses ? (result.astro.summary.house_system === 'whole_sign' ? '整宫制' : 'Placidus 分宫制') : '仅行星落座（宫位缺失）' }}
+            </span>
+          </div>
+
+          <div class="triad-grid">
+            <div class="triad-box">
+              <span class="triad-lbl">太阳星座</span>
+              <strong class="triad-val">{{ result.astro.summary.sun_sign }}</strong>
+            </div>
+            <div class="triad-box">
+              <span class="triad-lbl">月亮星座</span>
+              <strong class="triad-val">{{ result.astro.summary.moon_sign }}</strong>
+            </div>
+            <div class="triad-box">
+              <span class="triad-lbl">上升星座</span>
+              <strong class="triad-val">{{ result.astro.summary.asc_sign || '缺失' }}</strong>
+            </div>
+          </div>
+
+          <div class="wheel-section">
+            <AstroWheelSvg :astro="result.astro" :size="348" />
+          </div>
+
+          <div class="pillar-table-wrap">
+            <table class="pillar-table compact">
+              <thead>
+                <tr>
+                  <th>行星</th>
+                  <th>黄道落座</th>
+                  <th>后天宫位</th>
+                  <th>运行状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in astroPlanetRows" :key="p.key">
+                  <td class="row-lbl">{{ p.name }}</td>
+                  <td>{{ p.formatted }}</td>
+                  <td>{{ p.house }}</td>
+                  <td>{{ p.retro }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-if="result.astro.summary.top_aspects?.length" class="sub-block">
+            <div class="sub-title"><span>主要本命相位</span></div>
+            <div class="tag-strip">
+              <span v-for="(a, i) in result.astro.summary.top_aspects.slice(0, 6)" :key="i" class="info-chip">
+                {{ a.a_cn }} {{ a.aspect }} {{ a.b_cn }} ({{ a.orb }}°)
+              </span>
+            </div>
+          </div>
+
+          <div v-if="result.astro.warnings?.length" class="warn-list">
+            <div v-for="w in result.astro.warnings" :key="w" class="warn-item">{{ w }}</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 2. Full-Width Interactive Ziwei Doushu 12-Palace Chart -->
+      <section v-if="result.ziwei" class="panel-card">
+        <div class="card-head">
+          <h3>紫微斗数十二宫命盘</h3>
+          <span class="meta-pill">
+            {{ result.ziwei.bureau }} · 命宫主星：{{ result.ziwei.ming_summary }}
+          </span>
+        </div>
+
+        <ZiweiGridChart :ziwei="result.ziwei" />
+
+        <div v-if="result.ziwei.warnings?.length" class="warn-list">
+          <div v-for="w in result.ziwei.warnings" :key="w" class="warn-item">{{ w }}</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Birth-Hour Calibration Modal (时辰校准向导) -->
+    <div v-if="showCalibrate" class="cal-scrim" @click.self="showCalibrate = false">
+      <div class="cal-modal">
+        <div class="cal-head">
+          <div>
+            <h3>出生时辰辅助校准</h3>
+            <p>选择你大概出生的时间段，对照紫微命宫主星性格侧写，快速定位最贴近自己的时辰。</p>
+          </div>
+          <button type="button" class="close-x" @click="showCalibrate = false">×</button>
+        </div>
+
+        <div class="cal-periods">
+          <button
+            v-for="p in PERIOD_OPTS"
+            :key="p.key"
+            type="button"
+            class="cal-p-btn"
+            :class="{ active: calPeriod === p.key }"
+            @click="runCalibrate(p.key)"
+          >
+            <strong>{{ p.label }}</strong>
+            <span>{{ p.sub }}</span>
+          </button>
+        </div>
+
+        <div v-if="calLoading" class="cal-loading">正在推演候选时辰命宫特征…</div>
+        <div v-else-if="calError" class="err-banner">{{ calError }}</div>
+        <div v-else-if="calResult" class="cal-cards">
+          <article v-for="cand in calResult.candidates" :key="cand.shichen" class="cal-cand-card">
+            <div class="cc-top">
+              <div>
+                <strong>{{ cand.shichen }}（{{ cand.range }}）</strong>
+                <span class="cc-sub">{{ cand.bureau }} · 命宫落{{ cand.ming_branch }} · 身宫{{ cand.shen_palace }}</span>
+              </div>
+              <button type="button" class="btn-solid sm" @click="applyCalibratedCandidate(cand)">
+                采用此时辰排盘
+              </button>
+            </div>
+            <div class="cc-ming">命宫主星：{{ cand.ming_summary }}</div>
+            <ul class="cc-traits">
+              <li v-for="(tr, i) in cand.traits" :key="i">{{ tr }}</li>
+            </ul>
+          </article>
+          <p class="cal-disclaimer">{{ calResult.disclaimer }}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.studio-page {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px 48px;
+  max-width: 1140px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.studio-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.studio-head h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  color: var(--jade-950);
+}
+
+.studio-head p {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: 13.5px;
+}
+
+.studio-form {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-row-bottom {
+  display: grid;
+  grid-template-columns: 0.85fr 1fr 1.25fr;
+  gap: 14px;
+  align-items: end;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field > label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-500);
+}
+
+.inline-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.seg-group {
+  display: flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  padding: 2px;
+}
+
+.seg-group button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--ink-700);
+  cursor: pointer;
+}
+
+.seg-group button.active {
+  background: var(--jade-700);
+  color: #fff;
+  font-weight: 600;
+}
+
+.check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ink-700);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.err-banner {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--red-100);
+  color: var(--red-700);
+  font-size: 13px;
+}
+
+.perm-ok-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--jade-50);
+  border: 1px solid #9dc5bf;
+  color: var(--jade-900);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.result-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.result-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.confirm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--jade-700);
+  border-radius: var(--radius-md);
+}
+
+.confirm-banner.confirmed {
+  background: var(--jade-50);
+  border-color: #9dc5bf;
+}
+
+.confirm-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.confirm-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.ok-text {
+  color: var(--jade-900);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.muted-text {
+  color: var(--ink-500);
+  font-size: 13px;
+}
+
+.dual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.panel-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.card-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--jade-950);
+}
+
+.meta-pill {
+  font-size: 12px;
+  color: var(--ink-500);
+  background: var(--bg-subtle);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.pillar-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+}
+
+.pillar-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pillar-table th,
+.pillar-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.pillar-table tr:last-child td {
+  border-bottom: none;
+}
+
+.pillar-table th {
+  background: var(--bg-subtle);
+  color: var(--ink-700);
+  font-weight: 600;
+}
+
+.pillar-table.compact td,
+.pillar-table.compact th {
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.row-lbl {
+  font-weight: 600;
+  color: var(--ink-500);
+}
+
+.gz-cell {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.dm-col {
+  background: var(--jade-50);
+  color: var(--jade-950);
+}
+
+.sub-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sub-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-700);
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sub-note {
+  font-weight: 400;
+  color: var(--ink-500);
+}
+
+.wx-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wx-row {
+  display: grid;
+  grid-template-columns: 24px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.wx-name {
+  font-weight: 600;
+  color: var(--ink-700);
+}
+
+.wx-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.wx-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.wx-val {
+  text-align: right;
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.triad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.triad-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 10px 8px;
+  text-align: center;
+}
+
+.triad-lbl {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ink-500);
+  margin-bottom: 3px;
+}
+
+.triad-val {
+  font-size: 15px;
+  color: var(--jade-950);
+}
+
+.tag-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.info-chip {
+  font-size: 12px;
+  background: var(--bg-subtle);
+  color: var(--ink-700);
+  padding: 3px 9px;
+  border-radius: 6px;
+}
+
+.warn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.warn-item {
+  font-size: 12px;
+  color: var(--amber-700);
+}
+
+.btn-solid {
+  background: var(--jade-700);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-solid:hover:not(:disabled) {
+  background: var(--jade-900);
+}
+
+.btn-solid:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-solid.sm,
+.btn-outline.sm {
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+
+.btn-outline {
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.btn-outline:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+}
+
+.adv-wrap {
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 10px;
+}
+
+.adv-toggle {
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  font-size: 12.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.adv-toggle:hover {
+  color: var(--jade-900);
+}
+
+.adv-panel {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+}
+
+.adv-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.adv-check span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adv-check strong {
+  font-size: 12.5px;
+  color: var(--ink-900);
+}
+
+.adv-check em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--ink-500);
+  line-height: 1.4;
+}
+
+.wx-gz-pair {
+  display: inline-flex;
+  gap: 4px;
+  justify-content: center;
+}
+
+.wx-ch {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.wheel-section {
+  padding: 6px 0 4px;
+}
+
+/* Calibration Modal */
+.cal-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 35, 32, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 95;
+}
+
+.cal-modal {
+  width: 100%;
+  max-width: 640px;
+  max-height: 86vh;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border-radius: 18px;
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-modal);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cal-head h3 {
+  margin: 0 0 4px;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  color: var(--jade-950);
+}
+
+.cal-head p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.close-x {
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  color: var(--ink-500);
+  cursor: pointer;
+}
+
+.cal-periods {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cal-p-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  border-radius: 10px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.cal-p-btn strong {
+  font-size: 13.5px;
+  color: var(--ink-900);
+}
+
+.cal-p-btn span {
+  font-size: 11px;
+  color: var(--ink-500);
+}
+
+.cal-p-btn.active {
+  background: var(--jade-900);
+  border-color: var(--jade-900);
+}
+
+.cal-p-btn.active strong,
+.cal-p-btn.active span {
+  color: #fff;
+}
+
+.cal-loading {
+  text-align: center;
+  padding: 24px;
+  font-size: 13px;
+  color: var(--ink-500);
+}
+
+.cal-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cal-cand-card {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  border-radius: 12px;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cc-top strong {
+  font-size: 14.5px;
+  color: var(--jade-950);
+  margin-right: 8px;
+}
+
+.cc-sub {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.cc-ming {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--jade-900);
+}
+
+.cc-traits {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--ink-700);
+  line-height: 1.55;
+}
+
+.cal-disclaimer {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--ink-400);
+}
+
+@media (max-width: 960px) {
+  .form-row-bottom,
+  .dual-grid,
+  .adv-panel {
+    grid-template-columns: 1fr;
+  }
+  .cal-periods {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+</style>

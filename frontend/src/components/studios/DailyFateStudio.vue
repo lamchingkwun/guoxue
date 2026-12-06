@@ -1,0 +1,1904 @@
+<script setup>
+import { ref, computed, onMounted, watch } from 'vue';
+import { storeToRefs } from 'pinia';
+import { useAgentStore } from '../../stores/agent.js';
+import { charStyle, splitPillar } from '../../utils/wuxing.js';
+import ShareCardModal from '../visuals/ShareCardModal.vue';
+
+const emit = defineEmits(['open-chat', 'open-natal', 'open-almanac', 'open-report']);
+const store = useAgentStore();
+const { sessionSummary, mockDb, appProfiles, solarTerm, moods } = storeToRefs(store);
+
+const selectedDate = ref(new Date().toISOString().slice(0, 10));
+const activeSystemTab = ref('bazi'); // 'bazi' | 'astro' | 'almanac' | 'weekly'
+const loading = ref(false);
+const daily = ref(null);
+const weekly = ref(null);
+const displayedScore = ref(0);
+let scoreAnimFrame = null;
+const showScoreDetail = ref(false);
+const showProfileMenu = ref(false);
+
+// Mood Check-in state
+const selectedMood = ref('great'); // 'great' | 'steady' | 'tense'
+const moodNote = ref('');
+const moodSavedTip = ref('');
+const showMoodHistory = ref(false);
+
+// Share card state
+const showShare = ref(false);
+const shareData = ref(null);
+
+const MOOD_OPTIONS = [
+  { key: 'great', label: '顺畅' },
+  { key: 'steady', label: '平稳' },
+  { key: 'tense', label: '紧绷' },
+];
+
+const pillarCols = computed(() => {
+  const bz = daily.value?.active_profile?.bazi;
+  if (!bz) return [];
+  return [
+    { label: '年', ...splitPillar(bz.year) },
+    { label: '月', ...splitPillar(bz.month) },
+    { label: '日', ...splitPillar(bz.day), isDay: true },
+    { label: '时', ...splitPillar(bz.time) },
+  ];
+});
+
+const ringCircumference = 2 * Math.PI * 44;
+const ringOffset = computed(() => {
+  const sc = daily.value?.score ?? 0;
+  return ringCircumference * (1 - sc / 100);
+});
+
+const themeClass = computed(() => `theme-${activeSystemTab.value}`);
+
+const weeklyChartPts = computed(() => {
+  const days = weekly.value?.days || [];
+  if (!days.length) return { points: [], path: '', area: '' };
+  const W = 620;
+  const H = 150;
+  const padX = 44;
+  const padTop = 22;
+  const padBot = 28;
+  const stepX = days.length > 1 ? (W - padX * 2) / (days.length - 1) : 0;
+  const pts = days.map((d, idx) => {
+    const x = padX + idx * stepX;
+    const norm = Math.max(0, Math.min(1, (d.score - 30) / 70));
+    const y = padTop + (1 - norm) * (H - padTop - padBot);
+    return { ...d, x, y };
+  });
+  let path = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const mx = (prev.x + curr.x) / 2;
+    path += ` C ${mx} ${prev.y}, ${mx} ${curr.y}, ${curr.x} ${curr.y}`;
+  }
+  const area = `${path} L ${pts[pts.length - 1].x} ${H - padBot} L ${pts[0].x} ${H - padBot} Z`;
+  return { points: pts, path, area };
+});
+
+async function loadDaily(dateStr = selectedDate.value) {
+  loading.value = true;
+  selectedDate.value = dateStr;
+  try {
+    daily.value = await store.fetchDailyDirect(dateStr);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function loadWeekly() {
+  activeSystemTab.value = 'weekly';
+  loading.value = true;
+  try {
+    weekly.value = await store.fetchWeeklyDirect(selectedDate.value);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function selectRibbonDate(dStr) {
+  if (activeSystemTab.value === 'weekly') {
+    activeSystemTab.value = 'bazi';
+  }
+  await loadDaily(dStr);
+}
+
+async function onSwitchAppProfile(profileId) {
+  showProfileMenu.value = false;
+  await store.activateAppProfile(profileId);
+  await loadDaily(selectedDate.value);
+  if (activeSystemTab.value === 'weekly') {
+    await loadWeekly();
+  }
+}
+
+async function onSwitchProfile(profileId = null, useDemo = false) {
+  showProfileMenu.value = false;
+  await store.activateProfile(profileId, useDemo);
+  await loadDaily(selectedDate.value);
+  if (activeSystemTab.value === 'weekly') {
+    await loadWeekly();
+  }
+}
+
+async function onSaveMood() {
+  const note = moodNote.value.trim();
+  if (!note) return;
+  await store.saveDailyMood({
+    target_date: daily.value?.date || selectedDate.value,
+    mood: selectedMood.value,
+    note,
+    ten_god: daily.value?.ten_god || '',
+    profile_label: daily.value?.active_profile?.label || '',
+  });
+  moodNote.value = '';
+  moodSavedTip.value = '已记录今日觉察';
+  setTimeout(() => {
+    moodSavedTip.value = '';
+  }, 2400);
+}
+
+function askAiToday() {
+  if (!daily.value) return;
+  const p = daily.value.active_profile;
+  const prefix = p && !p.is_demo ? '结合当前会话已核验命盘，' : '';
+  emit(
+    'open-chat',
+    `${prefix}请结合今日（${daily.value.date}，流日干支${daily.value.day_ganzhi}，${daily.value.ten_god}·${daily.value.day_title}）的黄历宜忌与典籍调候脉络，帮我做一份温和务实的今日指引与反思建议。`,
+  );
+}
+
+function openDailyShare() {
+  if (!daily.value) return;
+  const bz = daily.value.active_profile?.bazi;
+  shareData.value = {
+    filename: `daily-fortune-${daily.value.date}`,
+    dateLabel: `${daily.value.date} · ${daily.value.lunar_label}`,
+    headline: `今日是你的「${daily.value.day_title}」`,
+    subtitle: `${daily.value.ten_god}当值 · ${daily.value.tagline} · 流日 ${daily.value.day_ganzhi}`,
+    score: daily.value.score,
+    pillars: bz
+      ? [
+          { label: '年柱', value: bz.year },
+          { label: '月柱', value: bz.month },
+          { label: '日主', value: bz.day },
+          { label: '时柱', value: bz.time || '未知' },
+        ]
+      : [],
+    body: daily.value.summary,
+    bulletsTitle: '今日宜行与幸运线索',
+    bullets: [
+      ...(daily.value.suggest || []).slice(0, 2),
+      `幸运色：${daily.value.lucky?.color_name} · ${daily.value.lucky?.directions}`,
+    ],
+  };
+  showShare.value = true;
+}
+
+function animateScore(target) {
+  if (scoreAnimFrame) cancelAnimationFrame(scoreAnimFrame);
+  const startVal = displayedScore.value || 0;
+  const endVal = Number(target) || 0;
+  if (startVal === endVal) {
+    displayedScore.value = endVal;
+    return;
+  }
+  const duration = 560;
+  const startTime = performance.now();
+  const tick = (now) => {
+    const p = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - p, 3);
+    displayedScore.value = Math.round(startVal + (endVal - startVal) * eased);
+    if (p < 1) {
+      scoreAnimFrame = requestAnimationFrame(tick);
+    } else {
+      displayedScore.value = endVal;
+      scoreAnimFrame = null;
+    }
+  };
+  scoreAnimFrame = requestAnimationFrame(tick);
+}
+
+watch(
+  () => daily.value?.score,
+  (val) => {
+    if (typeof val === 'number') animateScore(val);
+  },
+);
+
+watch(
+  () => sessionSummary.value?.bazi_summary?.pillars?.day,
+  () => {
+    loadDaily(selectedDate.value);
+  },
+);
+
+onMounted(() => {
+  loadDaily(selectedDate.value);
+  store.refreshMoods();
+  if (!solarTerm.value) store.refreshSolarTerm();
+});
+</script>
+
+<template>
+  <div class="daily-page" :class="themeClass">
+    <div class="daily-inner">
+      <!-- 24 Solar Term Dynamic Atmosphere Strip -->
+      <div v-if="solarTerm" class="solar-term-banner" :class="`season-${solarTerm.season || 'winter'}`">
+        <div class="st-left">
+          <span class="st-seal">{{ solarTerm.current_term }}</span>
+          <div class="st-copy">
+            <strong>{{ solarTerm.poetry }}</strong>
+            <span>{{ solarTerm.lunar }} · 节气交令 {{ solarTerm.current_term_date }}</span>
+          </div>
+        </div>
+        <div class="st-right">
+          <span>下个节气：<strong>{{ solarTerm.next_term }}</strong>（{{ solarTerm.next_term_date?.slice(5) }}）</span>
+        </div>
+      </div>
+
+      <!-- 7-Day Date Ribbon + Weekly Toggle -->
+      <div class="ribbon-bar">
+        <div class="ribbon-days">
+          <button
+            v-for="item in daily?.ribbon || []"
+            :key="item.date"
+            type="button"
+            class="ribbon-pill"
+            :class="{
+              active: activeSystemTab !== 'weekly' && item.date === selectedDate,
+              today: item.is_today,
+            }"
+            @click="selectRibbonDate(item.date)"
+          >
+            <span class="rb-wk">{{ item.weekday }}</span>
+            <span class="rb-md">{{ item.short_md }}</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="weekly-pill"
+          :class="{ active: activeSystemTab === 'weekly' }"
+          @click="loadWeekly"
+        >
+          <span>七日周运</span>
+        </button>
+      </div>
+
+      <!-- 3-System Segmented Switcher -->
+      <div class="sys-switcher">
+        <button
+          type="button"
+          class="sys-tab"
+          :class="{ active: activeSystemTab === 'bazi' }"
+          @click="activeSystemTab = 'bazi'"
+        >
+          八字日签
+        </button>
+        <button
+          type="button"
+          class="sys-tab"
+          :class="{ active: activeSystemTab === 'astro' }"
+          @click="activeSystemTab = 'astro'"
+        >
+          占星天象
+        </button>
+        <button
+          type="button"
+          class="sys-tab"
+          :class="{ active: activeSystemTab === 'almanac' }"
+          @click="activeSystemTab = 'almanac'"
+        >
+          黄历宜忌
+        </button>
+      </div>
+
+      <!-- Top Companion Strip: Active Profile Pillars + Mood Journal -->
+      <div v-if="daily" class="companion-grid">
+        <!-- Profile & Color-Coded Vertical Pillars -->
+        <section class="companion-card profile-card">
+          <div class="cc-head">
+            <div class="profile-title-row">
+              <strong>{{ daily.active_profile?.label || '体验命盘' }}</strong>
+              <span v-if="daily.active_profile?.is_demo" class="demo-chip">示例</span>
+              <button
+                type="button"
+                class="switch-btn"
+                title="切换已存命盘或填入我的生辰"
+                @click="showProfileMenu = !showProfileMenu"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M7 8h11l-3-3M17 16H6l3 3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>切换</span>
+              </button>
+            </div>
+            <button type="button" class="text-link-btn" @click="emit('open-natal')">
+              {{ daily.active_profile?.is_demo ? '填入我的生辰' : '重新排盘' }}
+            </button>
+          </div>
+
+          <!-- Profile Switcher Popover -->
+          <div v-if="showProfileMenu" class="profile-popover">
+            <div class="pop-title">切换生效命盘</div>
+            <button
+              v-for="ap in appProfiles"
+              :key="'app-' + ap.id"
+              type="button"
+              class="pop-item"
+              @click="onSwitchAppProfile(ap.id)"
+            >
+              <span>{{ ap.name }} · {{ ap.relation_tag }}{{ ap.is_primary ? '（主）' : '' }}</span>
+              <span class="pop-sub">{{ ap.bazi_summary || ap.birth_date }}</span>
+            </button>
+            <button
+              v-for="p in mockDb.profiles"
+              :key="p.id"
+              type="button"
+              class="pop-item"
+              @click="onSwitchProfile(p.id, false)"
+            >
+              <span>{{ p.label }}</span>
+              <span class="pop-sub">{{ p.bazi_summary || p.birth_date }}</span>
+            </button>
+            <button type="button" class="pop-item" @click="onSwitchProfile(null, true)">
+              <span>内置体验命盘（1998-05-12 广州）</span>
+              <span class="pop-sub">戊寅 丁巳 己未 戊辰</span>
+            </button>
+            <button type="button" class="pop-item create" @click="showProfileMenu = false; emit('open-natal')">
+              + 去三盘对照台录入新命盘
+            </button>
+          </div>
+
+          <!-- Vertical Wu Xing Color-Coded Pillars -->
+          <div class="vertical-pillars">
+            <div v-for="col in pillarCols" :key="col.label" class="vp-col" :class="{ isDay: col.isDay }">
+              <span class="vp-lbl">{{ col.label }}</span>
+              <span class="vp-char" :style="charStyle(col.gan)">{{ col.gan }}</span>
+              <span class="vp-char" :style="charStyle(col.zhi)">{{ col.zhi }}</span>
+            </div>
+          </div>
+          <div class="profile-foot">
+            <span>流日：<strong>{{ daily.day_ganzhi }}</strong>（{{ daily.lunar_label }}）</span>
+            <span v-if="daily.active_profile?.astro_summary?.sun_sign">
+              太阳{{ daily.active_profile.astro_summary.sun_sign }}
+            </span>
+          </div>
+        </section>
+
+        <!-- Daily Mood & Verification Journal -->
+        <section class="companion-card mood-card">
+          <div class="cc-head">
+            <div class="profile-title-row">
+              <strong>心情与应验记录</strong>
+              <span v-if="moodSavedTip" class="saved-tip">{{ moodSavedTip }}</span>
+            </div>
+            <button type="button" class="text-link-btn" @click="showMoodHistory = !showMoodHistory">
+              {{ showMoodHistory ? '收起记录' : `历史 (${moods.length})` }}
+            </button>
+          </div>
+
+          <div class="mood-faces">
+            <button
+              v-for="m in MOOD_OPTIONS"
+              :key="m.key"
+              type="button"
+              class="mood-btn"
+              :class="{ active: selectedMood === m.key }"
+              @click="selectedMood = m.key"
+            >
+              <svg v-if="m.key === 'great'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+                <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+                <path d="M8.5 14.5c1 1.6 2.2 2.2 3.5 2.2s2.5-.6 3.5-2.2" stroke-linecap="round" />
+              </svg>
+              <svg v-else-if="m.key === 'steady'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+                <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+                <path d="M9 15h6" stroke-linecap="round" />
+              </svg>
+              <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+                <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+                <path d="M9 16c1-1.2 2-1.7 3-1.7s2 .5 3 1.7" stroke-linecap="round" />
+              </svg>
+              <span>{{ m.label }}</span>
+            </button>
+          </div>
+
+          <form class="mood-input-row" @submit.prevent="onSaveMood">
+            <input
+              v-model="moodNote"
+              type="text"
+              class="mood-input"
+              placeholder="记录今天的感受，或干支能量的应验…"
+            />
+            <button type="submit" class="mood-save-btn" :disabled="!moodNote.trim()">记一笔</button>
+          </form>
+
+          <div v-if="showMoodHistory" class="mood-history">
+            <div v-if="!moods.length" class="mh-empty">暂无心情应验记录。</div>
+            <div v-for="item in moods.slice(0, 5)" :key="item.id" class="mh-row">
+              <span class="mh-date">{{ item.target_date }}</span>
+              <span class="mh-tag">{{ MOOD_OPTIONS.find((x) => x.key === item.mood)?.label || item.mood }}</span>
+              <span class="mh-note">{{ item.note }}</span>
+              <button type="button" class="mh-del" title="删除" @click="store.deleteDailyMood(item.id)">×</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Shimmer Loading Skeleton -->
+      <div v-if="loading && !daily" class="daily-skeleton">
+        <div class="dsk-row">
+          <div class="dsk-circle" />
+          <div class="dsk-lines">
+            <span class="dsk-bar w-40" />
+            <span class="dsk-bar h-lg w-65" />
+            <span class="dsk-bar w-80" />
+          </div>
+        </div>
+        <div class="dsk-grid2">
+          <div class="dsk-box" />
+          <div class="dsk-box" />
+        </div>
+      </div>
+
+      <!-- VIEW A: Weekly 7-Day Trend View -->
+      <section v-else-if="activeSystemTab === 'weekly' && weekly" class="hero-panel">
+        <div class="hero-top-row">
+          <div>
+            <h2 class="hero-title">未来七日能量走势</h2>
+            <p class="hero-sub">{{ weekly.start_date }} 至 {{ weekly.end_date }} · 均值 {{ weekly.avg_score }} 分</p>
+          </div>
+          <div class="weekly-highlights">
+            <span class="hl-pill good">高光日 · {{ weekly.best_day.short_md }} {{ weekly.best_day.day_title }}</span>
+            <span class="hl-pill caution">宜慎日 · {{ weekly.caution_day.short_md }} {{ weekly.caution_day.day_title }}</span>
+          </div>
+        </div>
+
+        <p class="hero-summary">{{ weekly.weekly_summary }}</p>
+
+        <!-- Smooth SVG Spline Curve -->
+        <div class="spline-wrap">
+          <svg viewBox="0 0 620 156" class="spline-svg">
+            <defs>
+              <linearGradient id="wkGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#1b635c" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#1b635c" stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
+            <path v-if="weeklyChartPts.area" :d="weeklyChartPts.area" fill="url(#wkGrad)" />
+            <path v-if="weeklyChartPts.path" :d="weeklyChartPts.path" fill="none" stroke="#1b635c" stroke-width="2.5" stroke-linecap="round" />
+            <g
+              v-for="pt in weeklyChartPts.points"
+              :key="pt.date"
+              class="spline-node"
+              @click="selectRibbonDate(pt.date)"
+            >
+              <circle :cx="pt.x" :cy="pt.y" r="5" fill="#ffffff" stroke="#144944" stroke-width="2.2" />
+              <text :x="pt.x" :y="pt.y - 11" text-anchor="middle" class="sp-score">{{ pt.score }}</text>
+              <text :x="pt.x" :y="144" text-anchor="middle" class="sp-day">{{ pt.short_md }} {{ pt.day_title }}</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="week-grid">
+          <button
+            v-for="d in weekly.days"
+            :key="d.date"
+            type="button"
+            class="wk-day-card"
+            @click="selectRibbonDate(d.date)"
+          >
+            <div class="wk-d-top">
+              <span>{{ d.weekday }} {{ d.short_md }}</span>
+              <strong>{{ d.score }}分</strong>
+            </div>
+            <div class="wk-d-mid">{{ d.day_title }} · {{ d.ten_god }}</div>
+            <div class="wk-d-bot">{{ d.day_ganzhi }} · {{ d.zhixing }}日</div>
+          </button>
+        </div>
+      </section>
+
+      <!-- VIEW B: Bazi Daily Fortune Hero -->
+      <template v-else-if="daily && activeSystemTab === 'bazi'">
+        <section class="hero-panel">
+          <div class="hero-head-row">
+            <span class="hero-kicker">今日运势 · {{ daily.date }} {{ daily.weekday }}</span>
+            <button type="button" class="factor-toggle" @click="showScoreDetail = !showScoreDetail">
+              {{ showScoreDetail ? '收起评分依据' : '查看评分依据' }}
+            </button>
+          </div>
+
+          <!-- Orbital Score Ring + Daily Ten-God Archetype -->
+          <div class="orbital-hero">
+            <div class="orbital-gauge">
+              <svg viewBox="0 0 120 120" width="118" height="118">
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="54"
+                  fill="none"
+                  stroke="#d4c6b0"
+                  stroke-width="1"
+                  stroke-dasharray="3 5"
+                  class="orbit-ring"
+                />
+                <circle cx="60" cy="60" r="44" fill="none" stroke="#ebe5d8" stroke-width="8" />
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="44"
+                  fill="none"
+                  stroke="var(--jade-700)"
+                  stroke-width="8"
+                  stroke-linecap="round"
+                  :stroke-dasharray="ringCircumference"
+                  :stroke-dashoffset="ringOffset"
+                  transform="rotate(-90 60 60)"
+                  class="progress-arc"
+                />
+              </svg>
+              <div class="gauge-center">
+                <strong class="gauge-num">{{ displayedScore }}</strong>
+                <span class="gauge-unit">分</span>
+              </div>
+            </div>
+
+            <div class="archetype-copy">
+              <div class="arch-pre">今日是你的</div>
+              <h2 class="arch-title">{{ daily.day_title }}</h2>
+              <div class="arch-tags">
+                <span class="arch-pill">{{ daily.ten_god }}当值</span>
+                <span class="arch-pill soft">{{ daily.tagline }}</span>
+                <span class="arch-pill soft">流日 {{ daily.day_ganzhi }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="showScoreDetail && daily.score_factors?.length" class="factors-bar">
+            <span v-for="f in daily.score_factors" :key="f" class="factor-chip">{{ f }}</span>
+          </div>
+
+          <p class="hero-summary">{{ daily.summary }}</p>
+
+          <!-- 2-Column Concrete Daily Advice vs Avoid -->
+          <div class="advice-grid">
+            <div class="advice-box good">
+              <div class="adv-head">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <circle cx="10" cy="10" r="8" />
+                  <path d="M6.5 10.3l2.3 2.3 4.8-5.1" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>今日建议</span>
+              </div>
+              <ul>
+                <li v-for="(s, idx) in daily.suggest" :key="idx">{{ s }}</li>
+              </ul>
+            </div>
+
+            <div class="advice-box avoid">
+              <div class="adv-head">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <circle cx="10" cy="10" r="8" />
+                  <path d="M7.2 7.2l5.6 5.6M12.8 7.2l-5.6 5.6" stroke-linecap="round" />
+                </svg>
+                <span>今日避免</span>
+              </div>
+              <ul>
+                <li v-for="(a, idx) in daily.avoid" :key="idx">{{ a }}</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Action Footer -->
+          <div class="hero-actions">
+            <button type="button" class="btn-solid" @click="askAiToday">AI 深度典籍解读今日</button>
+            <button type="button" class="btn-outline" @click="emit('open-report')">生成全景深度报告</button>
+            <button type="button" class="btn-outline" @click="openDailyShare">生成日签分享长图</button>
+          </div>
+        </section>
+
+        <!-- 3-Column Lucky Energy Strip -->
+        <div class="lucky-grid">
+          <div class="lucky-card">
+            <span class="lk-swatch" :style="{ background: daily.lucky.color_hex }" />
+            <div class="lk-lbl">幸运五行色（补{{ daily.lucky.wuxing }}）</div>
+            <strong class="lk-val">{{ daily.lucky.color_name }}</strong>
+            <span class="lk-tip">{{ daily.lucky.color_tip }}</span>
+          </div>
+
+          <div class="lucky-card">
+            <span class="lk-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="8.5" />
+                <polygon points="15.5,8.5 13.3,13.3 8.5,15.5 10.7,10.7" fill="currentColor" opacity="0.2" />
+                <polygon points="15.5,8.5 13.3,13.3 8.5,15.5 10.7,10.7" />
+              </svg>
+            </span>
+            <div class="lk-lbl">传统喜财方位</div>
+            <strong class="lk-val">{{ daily.lucky.directions }}</strong>
+            <span class="lk-tip">福神位：{{ daily.lucky.fu_direction }}</span>
+          </div>
+
+          <div class="lucky-card">
+            <span class="lk-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M12 7.5v4.8l3.2 1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+            <div class="lk-lbl">今日黄道吉时</div>
+            <strong class="lk-val sm">{{ daily.lucky.auspicious_hours }}</strong>
+            <span class="lk-tip">适合安排关键会议或签约</span>
+          </div>
+        </div>
+      </template>
+
+      <!-- VIEW C: Astrology Daily Sky & Transits -->
+      <section v-else-if="daily && activeSystemTab === 'astro'" class="hero-panel">
+        <div class="astro-sky-head">
+          <div>
+            <span class="hero-kicker">今日占星天象 · {{ daily.date }}</span>
+            <h2 class="arch-title" style="margin-top: 4px">
+              {{ daily.astro_daily.lunar_phase.name }} · 月亮落{{ daily.astro_daily.moon_sign || '行运宫' }}
+            </h2>
+            <p class="hero-summary" style="margin-top: 6px">
+              太阳运行于{{ daily.astro_daily.sun_sign }}，当前月相处于「{{ daily.astro_daily.lunar_phase.name }}」阶段：{{ daily.astro_daily.lunar_phase.note }}。
+            </p>
+          </div>
+        </div>
+
+        <div class="energy-bars-box">
+          <div class="sub-sec-title">今日四维能量指数</div>
+          <div class="eb-grid">
+            <div v-for="bar in daily.astro_daily.energy_bars" :key="bar.label" class="eb-row">
+              <div class="eb-meta">
+                <span>{{ bar.label }}</span>
+                <strong>{{ bar.score }}%</strong>
+              </div>
+              <div class="eb-track">
+                <div class="eb-fill" :style="{ width: `${bar.score}%` }" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="daily.astro_daily.top_aspects?.length" class="transit-box">
+          <div class="sub-sec-title">今日主要行运相位（对照当前本命盘）</div>
+          <div class="tr-list">
+            <div v-for="(h, i) in daily.astro_daily.top_aspects" :key="i" class="tr-row">
+              <span class="tr-w" :class="{ heavy: h.weight === '重' }">{{ h.weight }}</span>
+              <strong>行运{{ h.a_cn }} {{ h.aspect }} 本命{{ h.b_cn }}</strong>
+              <span class="tr-orb">容许度 {{ Number(h.orb).toFixed(2) }}°</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-actions">
+          <button type="button" class="btn-solid" @click="askAiToday">AI 结合占星行运深度解读</button>
+        </div>
+      </section>
+
+      <!-- VIEW D: Almanac Brief Snapshot -->
+      <section v-else-if="daily && activeSystemTab === 'almanac'" class="hero-panel">
+        <div class="hero-head-row">
+          <span class="hero-kicker">传统老黄历速览 · {{ daily.date }}</span>
+          <button type="button" class="btn-outline sm" @click="emit('open-almanac')">进入完整黄历择日台 →</button>
+        </div>
+
+        <div class="alm-banner">
+          <div class="alm-big">{{ daily.lunar_label }}</div>
+          <div class="alm-facts">
+            <span>建除：<strong>{{ daily.almanac_brief.zhixing }}日</strong></span>
+            <span>值神：<strong>{{ daily.almanac_brief.tianshen.name }}</strong>（{{ daily.almanac_brief.tianshen.type }}·{{ daily.almanac_brief.tianshen.luck }}）</span>
+            <span>冲煞：<strong>冲{{ daily.almanac_brief.chong.desc }}</strong> · 煞{{ daily.almanac_brief.chong.sha }}</span>
+          </div>
+        </div>
+
+        <div class="yiji-pair">
+          <div class="yj-col">
+            <div class="yj-title yi">当日所宜</div>
+            <div class="yj-tags">
+              <span v-for="t in daily.almanac_brief.yi" :key="t" class="yj-pill yi">{{ t }}</span>
+            </div>
+          </div>
+          <div class="yj-col">
+            <div class="yj-title ji">当日所忌</div>
+            <div class="yj-tags">
+              <span v-for="t in daily.almanac_brief.ji" :key="t" class="yj-pill ji">{{ t }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pengzu-line">
+          彭祖百忌：{{ daily.almanac_brief.pengzu.gan }} · {{ daily.almanac_brief.pengzu.zhi }}
+        </div>
+      </section>
+    </div>
+
+    <ShareCardModal :open="showShare" :card-data="shareData" @close="showShare = false" />
+  </div>
+</template>
+
+<style scoped>
+.daily-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 26px 40px;
+}
+
+.daily-inner {
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 7-Day Date Ribbon */
+.ribbon-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.ribbon-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+}
+
+.ribbon-pill {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 12px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  color: var(--ink-500);
+  transition: background 0.16s var(--ease-spring), border-color 0.16s ease, transform 0.16s var(--ease-spring);
+}
+
+.ribbon-pill:hover {
+  background: var(--bg-surface);
+  color: var(--ink-900);
+}
+
+.ribbon-pill.active {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--jade-950);
+  box-shadow: 0 3px 12px rgba(20, 73, 68, 0.06);
+  transform: translateY(-1px);
+}
+
+.rb-wk {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rb-md {
+  font-size: 11px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--jade-900);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.weekly-pill.active,
+.weekly-pill:hover {
+  background: var(--jade-900);
+  border-color: var(--jade-900);
+  color: #fff;
+}
+
+/* System Tabs */
+.sys-switcher {
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.sys-tab {
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: 8px 6px 10px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--ink-500);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.sys-tab:hover {
+  color: var(--ink-900);
+}
+
+.sys-tab.active {
+  color: var(--jade-950);
+  font-weight: 700;
+}
+
+.sys-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--jade-700);
+}
+
+/* Companion Top Grid */
+.companion-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.companion-card {
+  position: relative;
+  border-radius: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--tint-bazi-border);
+  background: var(--tint-bazi-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: background 0.25s ease, border-color 0.25s ease;
+}
+
+.theme-astro .companion-card {
+  background: var(--tint-astro-bg);
+  border-color: var(--tint-astro-border);
+}
+
+.theme-almanac .companion-card,
+.theme-weekly .companion-card {
+  background: var(--tint-almanac-bg);
+  border-color: var(--tint-almanac-border);
+}
+
+.cc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.profile-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ink-900);
+}
+
+.demo-chip {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(20, 73, 68, 0.1);
+  color: var(--jade-900);
+  font-weight: 600;
+}
+
+.switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(20, 73, 68, 0.18);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--jade-900);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.switch-btn:hover {
+  background: #fff;
+  border-color: var(--jade-700);
+}
+
+.text-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--jade-700);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.text-link-btn:hover {
+  text-decoration: underline;
+}
+
+.profile-popover {
+  position: absolute;
+  top: 46px;
+  left: 14px;
+  right: 14px;
+  z-index: 25;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-modal);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  animation: fade-rise 0.16s var(--ease-spring);
+}
+
+.pop-title {
+  font-size: 11.5px;
+  color: var(--ink-400);
+  padding: 4px 8px;
+}
+
+.pop-item {
+  border: none;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-900);
+}
+
+.pop-item:hover {
+  background: var(--jade-50);
+}
+
+.pop-item.create {
+  color: var(--jade-700);
+  font-weight: 600;
+  border-top: 1px solid var(--border-hairline);
+  border-radius: 0 0 8px 8px;
+  padding-top: 10px;
+}
+
+.pop-sub {
+  font-size: 11.5px;
+  color: var(--ink-400);
+}
+
+/* Vertical Wu Xing Pillars */
+.vertical-pillars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vp-col {
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(212, 208, 195, 0.65);
+  border-radius: 12px;
+  padding: 7px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.vp-col.isDay {
+  border-color: rgba(27, 99, 92, 0.45);
+  box-shadow: 0 2px 8px rgba(20, 73, 68, 0.07);
+}
+
+.vp-lbl {
+  font-size: 11px;
+  color: var(--ink-400);
+}
+
+.vp-char {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.profile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+/* Mood Check-in */
+.saved-tip {
+  font-size: 11.5px;
+  color: var(--jade-700);
+  background: rgba(255, 255, 255, 0.85);
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+
+.mood-faces {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mood-btn {
+  border: 1px solid rgba(212, 208, 195, 0.7);
+  background: rgba(255, 255, 255, 0.72);
+  border-radius: 11px;
+  padding: 7px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--ink-500);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: transform 0.15s var(--ease-spring), border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.mood-btn:hover {
+  background: #fff;
+  color: var(--ink-900);
+}
+
+.mood-btn.active {
+  background: #fff;
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+  font-weight: 600;
+  transform: translateY(-1px);
+}
+
+.mood-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.mood-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(212, 208, 195, 0.85);
+  background: rgba(255, 255, 255, 0.88);
+  border-radius: 10px;
+  padding: 7px 11px;
+  font-size: 12.5px;
+  color: var(--ink-900);
+}
+
+.mood-save-btn {
+  border: none;
+  background: var(--jade-900);
+  color: #fff;
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mood-save-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mood-history {
+  border-top: 1px solid rgba(212, 208, 195, 0.6);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mh-empty {
+  font-size: 12px;
+  color: var(--ink-400);
+}
+
+.mh-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-700);
+  background: rgba(255, 255, 255, 0.72);
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+
+.mh-date {
+  color: var(--ink-400);
+  flex-shrink: 0;
+}
+
+.mh-tag {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--jade-100);
+  color: var(--jade-900);
+  flex-shrink: 0;
+}
+
+.mh-note {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mh-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-400);
+  cursor: pointer;
+}
+
+/* Main Hero Panel */
+.hero-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  padding: 22px 24px 24px;
+  box-shadow: 0 6px 24px rgba(18, 42, 38, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: fade-rise 0.24s var(--ease-spring);
+}
+
+.hero-head-row,
+.hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hero-kicker {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--jade-900);
+}
+
+.factor-toggle {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-500);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.factor-toggle:hover {
+  color: var(--jade-900);
+  border-color: var(--jade-700);
+}
+
+/* Orbital Gauge Hero */
+.orbital-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--tint-bazi-bg);
+  border: 1px solid var(--tint-bazi-border);
+  flex-wrap: wrap;
+}
+
+.orbital-gauge {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.orbit-ring {
+  transform-origin: 60px 60px;
+  animation: orbit-spin 28s linear infinite;
+}
+
+.progress-arc {
+  transition: stroke-dashoffset 0.7s var(--ease-spring);
+}
+
+.gauge-center {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.gauge-num {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--jade-950);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.gauge-unit {
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.archetype-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arch-pre {
+  font-size: 13px;
+  color: var(--ink-500);
+}
+
+.arch-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--jade-950);
+  letter-spacing: 0.03em;
+}
+
+.arch-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.arch-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--jade-100);
+  color: var(--jade-900);
+}
+
+.arch-pill.soft {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-700);
+  font-weight: 500;
+}
+
+.factors-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.factor-chip {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-700);
+}
+
+.hero-summary {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--ink-700);
+}
+
+/* Advice vs Avoid 2-Column */
+.advice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.advice-box {
+  border-radius: 14px;
+  padding: 15px 17px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+}
+
+.adv-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.advice-box.good .adv-head {
+  color: var(--jade-700);
+}
+
+.advice-box.avoid .adv-head {
+  color: var(--red-700);
+}
+
+.advice-box ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13.5px;
+  color: var(--ink-700);
+  line-height: 1.55;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* 3-Column Lucky Strip */
+.lucky-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lucky-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+  transition: transform 0.18s var(--ease-spring), border-color 0.18s ease;
+}
+
+.lucky-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+
+.lk-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.72), 0 3px 10px rgba(0, 0, 0, 0.1);
+}
+
+.lk-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--jade-50);
+  color: var(--jade-700);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lk-lbl {
+  font-size: 12px;
+  color: var(--ink-400);
+}
+
+.lk-val {
+  font-size: 14.5px;
+  color: var(--ink-900);
+}
+
+.lk-val.sm {
+  font-size: 13px;
+}
+
+.lk-tip {
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+/* Weekly Spline & Cards */
+.hero-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 21px;
+  color: var(--jade-950);
+}
+
+.hero-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.weekly-highlights {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hl-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.hl-pill.good {
+  background: var(--jade-100);
+  color: var(--jade-900);
+}
+
+.hl-pill.caution {
+  background: var(--amber-100);
+  color: var(--amber-700);
+}
+
+.spline-wrap {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  padding: 12px 10px 6px;
+}
+
+.spline-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.spline-node {
+  cursor: pointer;
+}
+
+.sp-score {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--jade-950);
+}
+
+.sp-day {
+  font-size: 10.5px;
+  fill: var(--ink-500);
+}
+
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wk-day-card {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  border-radius: 11px;
+  padding: 10px 8px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.14s ease, transform 0.15s var(--ease-spring);
+}
+
+.wk-day-card:hover {
+  border-color: var(--jade-700);
+  transform: translateY(-2px);
+}
+
+.wk-d-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-500);
+}
+
+.wk-d-top strong {
+  color: var(--jade-900);
+}
+
+.wk-d-mid {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.wk-d-bot {
+  font-size: 11px;
+  color: var(--ink-400);
+}
+
+/* Astro Daily */
+.sub-sec-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-900);
+  margin-bottom: 10px;
+}
+
+.eb-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+
+.eb-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+
+.eb-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.eb-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2b678f 0%, #1b635c 100%);
+  transition: width 0.5s var(--ease-spring);
+}
+
+.tr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  font-size: 13px;
+}
+
+.tr-w {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--ink-700);
+}
+
+.tr-w.heavy {
+  background: var(--amber-100);
+  color: var(--amber-700);
+  font-weight: 600;
+}
+
+.tr-orb {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-400);
+}
+
+/* Almanac Snapshot */
+.alm-banner {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--tint-almanac-bg);
+  border: 1px solid var(--tint-almanac-border);
+}
+
+.alm-big {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--jade-950);
+}
+
+.alm-facts {
+  margin-top: 6px;
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--ink-700);
+}
+
+.yiji-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.yj-col {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  padding: 13px 14px;
+}
+
+.yj-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.yj-title.yi {
+  color: var(--jade-700);
+}
+
+.yj-title.ji {
+  color: var(--red-700);
+}
+
+.yj-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.yj-pill {
+  font-size: 12.5px;
+  padding: 3px 9px;
+  border-radius: 8px;
+}
+
+.yj-pill.yi {
+  background: var(--jade-50);
+  color: var(--jade-900);
+}
+
+.yj-pill.ji {
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+.pengzu-line {
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.btn-solid {
+  background: var(--jade-900);
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s var(--ease-spring);
+}
+
+.btn-solid:hover {
+  background: var(--jade-700);
+  transform: translateY(-1px);
+}
+
+.btn-outline {
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 9px 16px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.btn-outline.sm {
+  padding: 5px 11px;
+  font-size: 12.5px;
+}
+
+.loading-box {
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--ink-400);
+}
+
+.solar-term-banner {
+  border-radius: 14px;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid var(--border-hairline);
+}
+
+.solar-term-banner.season-spring {
+  background: linear-gradient(110deg, #eff8f3 0%, #f8faf3 100%);
+  border-color: #cde3d7;
+}
+
+.solar-term-banner.season-summer {
+  background: linear-gradient(110deg, #fdf4ed 0%, #faf8ef 100%);
+  border-color: #ecd8c5;
+}
+
+.solar-term-banner.season-autumn {
+  background: linear-gradient(110deg, #fbf6ec 0%, #f7f4ec 100%);
+  border-color: #e6d7bd;
+}
+
+.solar-term-banner.season-winter {
+  background: linear-gradient(110deg, #eef5f8 0%, #f5f7f6 100%);
+  border-color: #cfdce3;
+}
+
+.st-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.st-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--jade-900);
+  color: #fff;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.st-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.st-copy strong {
+  font-family: var(--font-serif);
+  font-size: 14.5px;
+  color: var(--jade-950);
+}
+
+.st-copy span {
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+.st-right {
+  font-size: 12px;
+  color: var(--ink-700);
+}
+
+.daily-skeleton {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 18px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dsk-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.dsk-circle {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, #eeece5 25%, #f7f5ef 50%, #eeece5 75%);
+  background-size: 200% 100%;
+  animation: shimmer-slide 1.5s infinite linear;
+}
+
+.dsk-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.dsk-bar {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eeece5 25%, #f7f5ef 50%, #eeece5 75%);
+  background-size: 200% 100%;
+  animation: shimmer-slide 1.5s infinite linear;
+}
+
+.dsk-bar.h-lg {
+  height: 22px;
+}
+.dsk-bar.w-40 {
+  width: 40%;
+}
+.dsk-bar.w-65 {
+  width: 65%;
+}
+.dsk-bar.w-80 {
+  width: 80%;
+}
+
+.dsk-grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.dsk-box {
+  height: 92px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #eeece5 25%, #f7f5ef 50%, #eeece5 75%);
+  background-size: 200% 100%;
+  animation: shimmer-slide 1.5s infinite linear;
+}
+
+@media (max-width: 820px) {
+  .companion-grid,
+  .advice-grid,
+  .lucky-grid,
+  .eb-grid,
+  .yiji-pair {
+    grid-template-columns: 1fr;
+  }
+  .week-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .daily-page {
+    padding: 14px 14px 86px;
+  }
+}
+</style>

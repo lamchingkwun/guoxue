@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: guoxue-suanmin-agent
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: LLM_INHERIT_CODEX
+        value: "false"
+      - key: LLM_BASE_URL
+        value: https://api.deepseek.com
+      - key: LLM_MODEL
+        value: deepseek-flash
+      - key: LLM_WIRE_API
+        value: chat
+      - key: LLM_MAX_TOKENS
+        value: "200000"
+      - key: LLM_TIMEOUT_SECONDS
+        value: "0"
+      - key: TURN_HARD_TIMEOUT_SECONDS
+        value: "0"
+      - key: ALLOWED_ORIGINS
+        value: https://lamchingkwun.github.io
+      - key: LLM_API_KEY
+        sync: false

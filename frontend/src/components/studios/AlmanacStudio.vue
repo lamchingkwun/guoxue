@@ -1,0 +1,823 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue';
+import { storeToRefs } from 'pinia';
+import { useAgentStore } from '../../stores/agent.js';
+
+const emit = defineEmits(['open-chat']);
+const store = useAgentStore();
+const { sessionSummary } = storeToRefs(store);
+
+const targetDate = ref(new Date().toISOString().slice(0, 10));
+const targetTime = ref('');
+const activity = ref('签约');
+const useSessionBazi = ref(true);
+const wantCastMeihua = ref(false);
+
+const loading = ref(false);
+const errorText = ref('');
+const result = ref(null);
+const pendingReminder = ref(null);
+
+const ACTIVITIES = ['签约', '搬家', '开业', '出行', '领证', '入职', '装修', '交易', '祈福'];
+
+const verdictClass = computed(() => {
+  const v = result.value?.assessment?.verdict || '';
+  if (v.startsWith('吉')) return 'good';
+  if (v.startsWith('凶')) return 'bad';
+  return 'caution';
+});
+
+onMounted(() => {
+  runQuery();
+});
+
+function pickQuickDate(offsetDays) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  targetDate.value = d.toISOString().slice(0, 10);
+  runQuery();
+}
+
+async function runQuery() {
+  errorText.value = '';
+  pendingReminder.value = null;
+  loading.value = true;
+  try {
+    result.value = await store.queryAlmanacDirect({
+      target_date: targetDate.value,
+      target_time: targetTime.value || null,
+      activity: activity.value || null,
+      use_session_bazi: useSessionBazi.value,
+      want_cast_meihua: wantCastMeihua.value && Boolean(targetTime.value),
+    });
+  } catch (err) {
+    errorText.value = err.message || '查询失败，请核对日期范围（1900–2100）。';
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function proposeReminder() {
+  if (!result.value) return;
+  const alm = result.value.almanac;
+  const asm = result.value.assessment;
+  pendingReminder.value = await store.proposeWriteDirect('mock_create_almanac_reminder', {
+    target_date: alm.solar,
+    activity: activity.value || '择日事项',
+    verdict: asm.verdict,
+    yi_summary: (alm.yi || []).slice(0, 6).join('、'),
+    ji_summary: (alm.ji || []).slice(0, 6).join('、'),
+    conflict_note: (asm.conflicts || []).map((c) => c.detail).join('；') || '无明显本命冲突',
+  });
+}
+
+async function confirmReminder() {
+  if (!pendingReminder.value) return;
+  const res = await store.confirmDirectAction(pendingReminder.value);
+  if (res) {
+    pendingReminder.value = { ...pendingReminder.value, status: 'confirmed', receipt: res.receipt };
+  }
+}
+
+async function cancelReminder() {
+  if (!pendingReminder.value) return;
+  await store.cancelDirectAction(pendingReminder.value);
+  pendingReminder.value = { ...pendingReminder.value, status: 'cancelled' };
+}
+
+function askAiAlmanac() {
+  const withChart = sessionSummary.value?.has_profile && useSessionBazi.value ? '结合刚才的命盘，' : '';
+  const timeStr = targetTime.value ? ` ${targetTime.value}` : '';
+  const mh = wantCastMeihua.value && targetTime.value ? '，并结合梅花易数起卦' : '';
+  emit(
+    'open-chat',
+    `${withChart}${targetDate.value}${timeStr} 安排「${activity.value}」有什么黄历讲究与避冲建议${mh}？请引用相关典籍出处说明。`,
+  );
+}
+</script>
+
+<template>
+  <div class="studio-page">
+    <div class="studio-head">
+      <div>
+        <h2>黄历择日台</h2>
+        <p>查询每日老黄历宜忌、建除值神、冲煞方位与十三时辰吉凶，支持结合当前会话本命盘核查冲克。</p>
+      </div>
+    </div>
+
+    <form class="studio-form" @submit.prevent="runQuery">
+      <div class="top-controls">
+        <div class="field">
+          <label>拟定日期</label>
+          <div class="inline-row">
+            <input v-model="targetDate" type="date" class="ctrl-input" required />
+            <button type="button" class="quick-day" @click="pickQuickDate(0)">今天</button>
+            <button type="button" class="quick-day" @click="pickQuickDate(1)">明天</button>
+            <button type="button" class="quick-day" @click="pickQuickDate(7)">下周今日</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>拟定时刻（可选）</label>
+          <input v-model="targetTime" type="time" class="ctrl-input" />
+        </div>
+
+        <div class="field checks-col">
+          <label class="check-inline">
+            <input v-model="useSessionBazi" type="checkbox" :disabled="!sessionSummary?.has_profile" />
+            <span>{{ sessionSummary?.has_profile ? '结合当前命盘核查冲煞' : '结合命盘（请先排盘）' }}</span>
+          </label>
+          <label class="check-inline">
+            <input v-model="wantCastMeihua" type="checkbox" :disabled="!targetTime" />
+            <span>附梅花易数时间起卦（需选时刻）</span>
+          </label>
+        </div>
+
+        <button class="btn-solid" type="submit" :disabled="loading" style="align-self: flex-end">
+          {{ loading ? '查询中…' : '查询黄历' }}
+        </button>
+      </div>
+
+      <div class="act-row">
+        <span class="act-lbl">活动事项</span>
+        <button
+          v-for="act in ACTIVITIES"
+          :key="act"
+          type="button"
+          class="act-chip"
+          :class="{ active: activity === act }"
+          @click="activity = act; runQuery()"
+        >
+          {{ act }}
+        </button>
+      </div>
+      <div v-if="errorText" class="err-banner">{{ errorText }}</div>
+    </form>
+
+    <div v-if="result" class="result-stack">
+      <!-- Summary Hero Card -->
+      <section class="hero-card">
+        <div class="hero-left">
+          <div class="solar-big">{{ result.almanac.solar }}</div>
+          <div class="lunar-line">
+            农历 {{ result.almanac.lunar.label }}（{{ result.almanac.lunar.year_ganzhi }}年 · {{ result.almanac.lunar.month_ganzhi }}月 · {{ result.almanac.lunar.day_ganzhi }}日）
+          </div>
+          <div class="hero-facts">
+            <span>建除：<strong>{{ result.almanac.zhixing }}日</strong></span>
+            <span>值神：<strong>{{ result.almanac.tianshen.name }}</strong>（{{ result.almanac.tianshen.type }}·{{ result.almanac.tianshen.luck }}）</span>
+            <span>冲煞：<strong>冲{{ result.almanac.chong.desc }}</strong> · 煞{{ result.almanac.chong.sha }}</span>
+          </div>
+        </div>
+
+        <div class="hero-right">
+          <div class="verdict-badge" :class="verdictClass">
+            <span class="v-act">{{ activity }}倾向</span>
+            <strong>{{ result.assessment.verdict }}</strong>
+          </div>
+          <div class="hero-actions">
+            <button class="btn-solid sm" @click="askAiAlmanac">AI 典籍解读</button>
+            <button class="btn-outline sm" @click="proposeReminder">存为择日提醒</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Two-Step Confirmation Card -->
+      <div v-if="pendingReminder" class="confirm-banner" :class="pendingReminder.status">
+        <div class="confirm-info">
+          <strong>{{ pendingReminder.label }}</strong>
+          <span>{{ pendingReminder.summary }}</span>
+        </div>
+        <div v-if="pendingReminder.status === 'pending'" class="confirm-btns">
+          <button class="btn-solid sm" @click="confirmReminder">确认保存</button>
+          <button class="btn-outline sm" @click="cancelReminder">暂不保存</button>
+        </div>
+        <div v-else-if="pendingReminder.status === 'confirmed'" class="ok-text">
+          {{ pendingReminder.receipt?.message }}
+        </div>
+        <div v-else class="muted-text">已取消保存</div>
+      </div>
+
+      <!-- Yi / Ji Columns -->
+      <div class="yiji-grid">
+        <section class="panel-card">
+          <h3 class="yi-head">当日所宜</h3>
+          <div class="term-wall">
+            <span
+              v-for="t in result.almanac.yi"
+              :key="t"
+              class="term-tag yi"
+              :class="{ hit: result.assessment.matched_yi?.includes(t) }"
+            >
+              {{ t }}
+            </span>
+            <span v-if="!result.almanac.yi?.length" class="muted-text">无特别宜项</span>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <h3 class="ji-head">当日所忌</h3>
+          <div class="term-wall">
+            <span
+              v-for="t in result.almanac.ji"
+              :key="t"
+              class="term-tag ji"
+              :class="{ hit: result.assessment.matched_ji?.includes(t) }"
+            >
+              {{ t }}
+            </span>
+            <span v-if="!result.almanac.ji?.length" class="muted-text">无特别忌项</span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Natal Conflict & Veto Check -->
+      <section class="panel-card">
+        <h3>本命冲突与警示核查</h3>
+        <div v-if="result.assessment.vetoes?.length || result.assessment.conflicts?.length" class="alert-list">
+          <div v-for="(v, i) in result.assessment.vetoes" :key="`v-${i}`" class="alert-item veto">
+            <strong>{{ v.rule }}</strong>：{{ v.detail }}
+          </div>
+          <div v-for="(c, i) in result.assessment.conflicts" :key="`c-${i}`" class="alert-item">
+            {{ c.detail }}
+          </div>
+        </div>
+        <p v-else class="ok-note">
+          {{
+            result.assessment.has_bazi_cross_check
+              ? '结合当前会话本命盘核对，当日未见明显正冲生肖或日支冲克，整体民俗参考偏向平稳。'
+              : '未绑定个人命盘，当前仅展示通用黄历参考；排盘后可自动排查冲本命生肖。'
+          }}
+        </p>
+      </section>
+
+      <!-- Meihua Cast (when enabled with time) -->
+      <section v-if="result.almanac.cast" class="panel-card">
+        <div class="card-head">
+          <h3>梅花易数时间起卦</h3>
+          <span class="meta-pill">
+            动爻：第 {{ result.almanac.cast.moving_yao }} 爻（{{ result.almanac.cast.moving_in }}）
+          </span>
+        </div>
+        <div class="meihua-grid">
+          <div class="mh-card">
+            <span class="mh-lbl">本卦（事之初）</span>
+            <strong>{{ result.almanac.cast.ben_gua?.name }}</strong>
+            <span class="mh-sub">
+              上{{ result.almanac.cast.upper_trigram?.name }}（{{ result.almanac.cast.upper_trigram?.wuxing }}） /
+              下{{ result.almanac.cast.lower_trigram?.name }}（{{ result.almanac.cast.lower_trigram?.wuxing }}）
+            </span>
+          </div>
+          <div class="mh-card">
+            <span class="mh-lbl">互卦（事之中）</span>
+            <strong>{{ result.almanac.cast.hu_gua?.name }}</strong>
+            <span class="mh-sub">
+              上{{ result.almanac.cast.hu_gua?.upper }} / 下{{ result.almanac.cast.hu_gua?.lower }}
+            </span>
+          </div>
+          <div class="mh-card">
+            <span class="mh-lbl">变卦（事之末）</span>
+            <strong>{{ result.almanac.cast.bian_gua?.name }}</strong>
+            <span class="mh-sub">
+              上{{ result.almanac.cast.bian_gua?.upper }} / 下{{ result.almanac.cast.bian_gua?.lower }}
+            </span>
+          </div>
+        </div>
+        <div v-if="result.almanac.cast.ti_yong" class="tiyong-bar">
+          <span>
+            体卦：<strong>{{ result.almanac.cast.ti_yong.ti?.trigram }}（{{ result.almanac.cast.ti_yong.ti?.wuxing }}）</strong>
+          </span>
+          <span>
+            用卦：<strong>{{ result.almanac.cast.ti_yong.yong?.trigram }}（{{ result.almanac.cast.ti_yong.yong?.wuxing }}）</strong>
+          </span>
+          <span>
+            初势：<strong>{{ result.almanac.cast.ti_yong.ben?.relation }} · {{ result.almanac.cast.ti_yong.ben?.verdict }}</strong>
+          </span>
+          <span>
+            终局：<strong>{{ result.almanac.cast.ti_yong.bian?.relation }} · {{ result.almanac.cast.ti_yong.bian?.verdict }}</strong>
+          </span>
+        </div>
+      </section>
+
+      <!-- 13 Shichen Bar -->
+      <section class="panel-card">
+        <div class="card-head">
+          <h3>十三时辰吉凶一览</h3>
+          <span class="meta-pill">绿色为黄道吉时</span>
+        </div>
+        <div class="shichen-grid">
+          <div
+            v-for="t in result.almanac.times"
+            :key="t.index"
+            class="sc-cell"
+            :class="{ good: t.luck === '吉', active: result.almanac.current_shichen?.index === t.index }"
+          >
+            <div class="sc-top">
+              <strong>{{ t.shichen_label }}</strong>
+              <span class="sc-luck">{{ t.luck }}</span>
+            </div>
+            <div class="sc-range">{{ t.hour_range }}</div>
+            <div class="sc-shen">{{ t.tianshen }} · 冲{{ t.chong_zodiac }}</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.studio-page {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px 36px;
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.studio-head h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  color: var(--jade-950);
+}
+
+.studio-head p {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: 13.5px;
+}
+
+.studio-form,
+.panel-card,
+.hero-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 16px 20px;
+}
+
+.studio-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.top-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+  align-items: flex-start;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field > label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-700);
+}
+
+.inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ctrl-input {
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13.5px;
+  background: var(--bg-surface);
+  color: var(--ink-900);
+}
+
+.quick-day {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-700);
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.quick-day:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-900);
+}
+
+.checks-col {
+  gap: 6px;
+  padding-top: 16px;
+}
+
+.check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink-700);
+  cursor: pointer;
+}
+
+.act-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.act-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-500);
+  margin-right: 4px;
+}
+
+.act-chip {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-700);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.act-chip.active {
+  background: var(--jade-700);
+  border-color: var(--jade-700);
+  color: #fff;
+  font-weight: 600;
+}
+
+.err-banner {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--red-100);
+  color: var(--red-700);
+  font-size: 13px;
+}
+
+.result-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hero-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.solar-big {
+  font-family: var(--font-serif);
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--jade-950);
+  font-variant-numeric: tabular-nums;
+}
+
+.lunar-line {
+  font-size: 14px;
+  color: var(--ink-700);
+  margin: 2px 0 8px;
+}
+
+.hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--ink-700);
+}
+
+.hero-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.verdict-badge {
+  padding: 8px 16px;
+  border-radius: 10px;
+  text-align: center;
+  min-width: 148px;
+}
+
+.verdict-badge.good {
+  background: var(--jade-100);
+  color: var(--jade-950);
+}
+
+.verdict-badge.caution {
+  background: var(--amber-100);
+  color: var(--amber-700);
+}
+
+.verdict-badge.bad {
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+.v-act {
+  display: block;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.verdict-badge strong {
+  font-size: 17px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.confirm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--jade-700);
+  border-radius: var(--radius-md);
+}
+
+.confirm-banner.confirmed {
+  background: var(--jade-50);
+  border-color: #9dc5bf;
+}
+
+.confirm-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.confirm-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.yiji-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.panel-card h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  color: var(--jade-950);
+}
+
+.yi-head {
+  color: var(--jade-900) !important;
+}
+
+.ji-head {
+  color: var(--red-700) !important;
+}
+
+.term-wall {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.term-tag {
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+
+.term-tag.yi {
+  background: var(--jade-50);
+  color: var(--jade-900);
+}
+
+.term-tag.yi.hit {
+  background: var(--jade-700);
+  color: #fff;
+  font-weight: 600;
+}
+
+.term-tag.ji {
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+.term-tag.ji.hit {
+  background: var(--red-700);
+  color: #fff;
+  font-weight: 600;
+}
+
+.alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alert-item {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--amber-100);
+  color: var(--amber-700);
+  font-size: 13px;
+}
+
+.alert-item.veto {
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+.ok-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--jade-900);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.card-head h3 {
+  margin: 0;
+}
+
+.meta-pill {
+  font-size: 12px;
+  color: var(--ink-500);
+  background: var(--bg-subtle);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.shichen-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 8px;
+}
+
+.sc-cell {
+  border: 1px solid var(--border-hairline);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: var(--bg-subtle);
+  font-size: 12px;
+}
+
+.sc-cell.good {
+  background: var(--jade-50);
+  border-color: #c5ddd9;
+}
+
+.sc-cell.active {
+  border-color: var(--jade-700);
+  box-shadow: 0 0 0 1px var(--jade-700);
+}
+
+.sc-top {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.sc-luck {
+  font-weight: 700;
+  color: var(--ink-500);
+}
+
+.sc-cell.good .sc-luck {
+  color: var(--jade-700);
+}
+
+.sc-range {
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-shen {
+  color: var(--ink-700);
+  margin-top: 2px;
+}
+
+.ok-text {
+  color: var(--jade-900);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.muted-text {
+  color: var(--ink-500);
+  font-size: 13px;
+}
+
+.btn-solid {
+  background: var(--jade-700);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-solid:hover:not(:disabled) {
+  background: var(--jade-900);
+}
+
+.btn-outline {
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.btn-solid.sm,
+.btn-outline.sm {
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+
+.meihua-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mh-card {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mh-lbl {
+  font-size: 11.5px;
+  color: var(--ink-400);
+}
+
+.mh-card strong {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  color: var(--jade-950);
+}
+
+.mh-sub {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.tiyong-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--jade-50);
+  border: 1px solid rgba(27, 99, 92, 0.22);
+  font-size: 13px;
+  color: var(--ink-700);
+}
+
+.tiyong-bar strong {
+  color: var(--jade-950);
+}
+
+@media (max-width: 820px) {
+  .yiji-grid,
+  .meihua-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+backend/config/providers.json
+data/*.sqlite
+data/*.sqlite-journal
+data/*.db
+logs/
+frontend/node_modules
+frontend/dist
+eval/results
+deliverables

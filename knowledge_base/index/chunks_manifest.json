@@ -1,0 +1,30 @@
+{
+  "counts": {
+    "bazi_classics": 178,
+    "huangli_folklore": 174,
+    "astrology_tarot": 368
+  },
+  "total_chunks": 720,
+  "sample_ids": [
+    "BZ-CLTX-001",
+    "BZ-CLTX-002",
+    "BZ-CLTX-003",
+    "BZ-CLTX-004",
+    "BZ-CLTX-005",
+    "BZ-CLTX-006",
+    "BZ-CLTX-007",
+    "BZ-CLTX-008",
+    "BZ-CLTX-009",
+    "BZ-CLTX-010",
+    "BZ-CLTX-011",
+    "BZ-CLTX-012",
+    "BZ-CLTX-013",
+    "BZ-CLTX-014",
+    "BZ-CLTX-015",
+    "BZ-CLTX-016",
+    "BZ-CLTX-017",
+    "BZ-CLTX-018",
+    "BZ-CLTX-019",
+    "BZ-CLTX-020"
+  ]
+}

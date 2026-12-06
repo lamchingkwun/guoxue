@@ -1,0 +1,17 @@
+{
+  "name": "Guoxue SuanminAgent",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "20"
+    }
+  },
+  "forwardPorts": [8788],
+  "portsAttributes": {
+    "8788": {
+      "label": "国学命理智能体 Web UI",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "postCreateCommand": "pip install -r requirements-cloud.txt && cd frontend && npm ci && npm run build"
+}

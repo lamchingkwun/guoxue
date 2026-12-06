@@ -1,0 +1,195 @@
+:root {
+  --bg-canvas: #f7f6f2;
+  --bg-sidebar: #f1efe8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f5f3ec;
+  --bg-hover: #eae7dd;
+
+  --border-hairline: #e6e3da;
+  --border-strong: #d4d0c3;
+
+  --jade-950: #0f3834;
+  --jade-900: #144944;
+  --jade-700: #1b635c;
+  --jade-600: #22786f;
+  --jade-100: #e6f3f1;
+  --jade-50: #f2f9f8;
+
+  --ink-900: #1c221f;
+  --ink-700: #3d4743;
+  --ink-500: #636e69;
+  --ink-400: #87928c;
+
+  --amber-700: #936621;
+  --amber-100: #faf2e3;
+  --red-700: #ad3933;
+  --red-100: #fceeed;
+
+  /* System atmosphere tints (subtle consumer warmth) */
+  --tint-bazi-bg: linear-gradient(145deg, #fdf7ee 0%, #fbf3e6 100%);
+  --tint-bazi-border: #eedcc3;
+  --tint-astro-bg: linear-gradient(145deg, #f0f6fb 0%, #e9f2f9 100%);
+  --tint-astro-border: #cde0ee;
+  --tint-almanac-bg: linear-gradient(145deg, #eff7f5 0%, #e7f3f0 100%);
+  --tint-almanac-border: #c5dfd9;
+  --tint-synastry-bg: linear-gradient(145deg, #faf3f2 0%, #f5edf2 100%);
+  --tint-synastry-border: #e5d2d7;
+
+  /* Motion curves */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Compatibility tokens for TarotDrawStage.vue */
+  --bg: #f7f6f2;
+  --surface: #ffffff;
+  --surface-2: #f1efe8;
+  --text: #1c221f;
+  --muted: #636e69;
+  --accent: #1b635c;
+  --accent-soft: #e6f3f1;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-float: 0 6px 24px rgba(18, 42, 38, 0.06);
+  --shadow-modal: 0 18px 48px rgba(18, 42, 38, 0.14);
+
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-serif: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(27, 99, 92, 0.035) 0%, transparent 45%),
+    radial-gradient(circle at 88% 85%, rgba(168, 125, 57, 0.04) 0%, transparent 45%),
+    var(--bg-canvas);
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(27, 99, 92, 0.16);
+  color: var(--jade-950);
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  caret-color: var(--jade-700);
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--jade-700);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d5d2c6;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b9b5a6;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes pulse-jade {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes shimmer-slide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes blink-caret {
+  0%, 48% {
+    opacity: 1;
+  }
+  52%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.view-fade-enter-active,
+.view-fade-leave-active {
+  transition: opacity 0.2s var(--ease-spring), transform 0.22s var(--ease-spring);
+}
+
+.view-fade-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.view-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+@media print {
+  html,
+  body,
+  #app {
+    height: auto !important;
+    background: #ffffff !important;
+  }
+}
