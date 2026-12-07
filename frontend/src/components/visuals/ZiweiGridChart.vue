@@ -99,6 +99,15 @@ function cellStyle(bIdx) {
     <div class="zw-grid">
       <!-- Animated Sanfang-Sizheng Geometric Light Beams Overlay -->
       <svg class="zw-beams-svg" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <filter id="zw-glow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="2.4" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
         <line
           v-for="ln in sanfangLines"
           :key="ln.key"
@@ -108,6 +117,16 @@ function cellStyle(bIdx) {
           :y2="ln.y2"
           class="zw-beam-line"
           :class="{ opp: ln.isOpp }"
+          filter="url(#zw-glow)"
+        />
+        <circle
+          v-for="ln in sanfangLines"
+          :key="'pt-' + ln.key"
+          :cx="ln.x2"
+          :cy="ln.y2"
+          r="5"
+          :fill="ln.isOpp ? '#f2d282' : '#4cc4b8'"
+          class="zw-beam-node"
         />
       </svg>
 
@@ -233,15 +252,20 @@ function cellStyle(bIdx) {
 }
 
 .zw-beam-line {
-  stroke: rgba(27, 99, 92, 0.42);
-  stroke-width: 1.8;
-  stroke-dasharray: 6 5;
-  animation: zw-dash-flow 14s linear infinite;
+  stroke: rgba(76, 196, 184, 0.72);
+  stroke-width: 2.2;
+  stroke-dasharray: 7 5;
+  animation: zw-dash-flow 10s linear infinite;
 }
 
 .zw-beam-line.opp {
-  stroke: rgba(207, 169, 98, 0.72);
-  stroke-width: 2.1;
+  stroke: rgba(232, 200, 120, 0.92);
+  stroke-width: 2.6;
+}
+
+.zw-beam-node {
+  opacity: 0.85;
+  animation: pulse-jade 2s ease-in-out infinite;
 }
 
 @keyframes zw-dash-flow {

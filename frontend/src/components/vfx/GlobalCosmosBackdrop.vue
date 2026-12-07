@@ -6,7 +6,16 @@ const props = defineProps({
   theme: { type: String, default: 'light' }, // 'light' | 'dark'
   season: { type: String, default: 'winter' },
   motionLevel: { type: String, default: 'rich' }, // 'rich' | 'balanced' | 'minimal'
+  ambientMood: { type: String, default: 'neutral' }, // 'neutral' | 'calm' | 'focus' | 'breakthrough' | 'mystic'
 });
+
+const MOOD_TINTS = {
+  neutral: [0.11, 0.56, 0.50],
+  calm: [0.14, 0.44, 0.72],
+  focus: [0.15, 0.62, 0.48],
+  breakthrough: [0.76, 0.54, 0.24],
+  mystic: [0.42, 0.34, 0.72],
+};
 
 const hostEl = ref(null);
 let rafId = 0;
@@ -34,6 +43,7 @@ const FRAG = /* glsl */ `
   uniform vec2 uMouse;
   uniform float uDark;
   uniform float uIntensity;
+  uniform vec3 uMoodTint;
   varying vec2 vUv;
 
   float hash(vec2 p) {
@@ -85,9 +95,9 @@ const FRAG = /* glsl */ `
     vec3 col;
     if (uDark > 0.5) {
       vec3 spaceBase = vec3(0.042, 0.068, 0.066);
-      vec3 jadeGlow = vec3(0.11, 0.56, 0.50);
+      vec3 jadeGlow = mix(vec3(0.11, 0.56, 0.50), uMoodTint, 0.68);
       vec3 goldGlow = vec3(0.84, 0.68, 0.36);
-      vec3 tealMist = vec3(0.08, 0.30, 0.32);
+      vec3 tealMist = mix(vec3(0.08, 0.30, 0.32), uMoodTint * 0.55, 0.45);
 
       col = mix(spaceBase, tealMist, smoothstep(0.28, 0.85, flow) * 0.72);
       col += jadeGlow * wave1 * (0.48 + 0.28 * r) * uIntensity;
@@ -187,6 +197,7 @@ function boot() {
 
     const mouse = [0.5, 0.5];
     const targetMouse = [0.5, 0.5];
+    const currentTint = [...(MOOD_TINTS[props.ambientMood] || MOOD_TINTS.neutral)];
     const geometry = new Triangle(gl);
     program = new Program(gl, {
       vertex: VERT,
@@ -197,6 +208,7 @@ function boot() {
         uMouse: { value: mouse },
         uDark: { value: props.theme === 'dark' ? 1.0 : 0.0 },
         uIntensity: { value: props.motionLevel === 'balanced' ? 0.62 : 1.0 },
+        uMoodTint: { value: currentTint },
       },
     });
     const mesh = new Mesh(gl, { geometry, program });
@@ -230,6 +242,11 @@ function boot() {
       mouse[0] += (targetMouse[0] - mouse[0]) * 0.055;
       mouse[1] += (targetMouse[1] - mouse[1]) * 0.055;
       program.uniforms.uMouse.value = mouse;
+      const targetTint = MOOD_TINTS[props.ambientMood] || MOOD_TINTS.neutral;
+      currentTint[0] += (targetTint[0] - currentTint[0]) * 0.035;
+      currentTint[1] += (targetTint[1] - currentTint[1]) * 0.035;
+      currentTint[2] += (targetTint[2] - currentTint[2]) * 0.035;
+      program.uniforms.uMoodTint.value = currentTint;
       renderer.render({ scene: mesh });
     };
     rafId = requestAnimationFrame(tick);

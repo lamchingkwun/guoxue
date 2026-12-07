@@ -201,13 +201,32 @@ function flyFromFan(from, rot) {
   const to = el.getBoundingClientRect();
   const dx = Math.round(from.left + from.width / 2 - (to.left + to.width / 2));
   const dy = Math.round(from.top + from.height / 2 - (to.top + to.height / 2));
+  const midX = Math.round(dx * 0.42);
+  const midY = Math.round(dy * 0.42 - 48);
   el.animate(
     [
-      { transform: `translate(${dx}px, ${dy}px) rotate(${rot}deg) scale(0.55)`, opacity: 0.7 },
-      { transform: 'none', opacity: 1 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(${rot}deg) scale(0.54)`, opacity: 0.72, filter: 'drop-shadow(0 0 18px rgba(232,208,148,0.85))' },
+      { transform: `translate(${midX}px, ${midY}px) rotate(${Math.round(rot * 0.3)}deg) scale(0.92)`, opacity: 1, offset: 0.52 },
+      { transform: 'none', opacity: 1, filter: 'none' },
     ],
-    { duration: 520, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    { duration: 580, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
   );
+}
+
+function animateCardIntoSlot(slotIdx) {
+  if (reduceMotion || motionLevel.value === 'minimal') return;
+  nextTick(() => {
+    const slotEl = document.querySelectorAll('.slots .slot')[slotIdx]?.querySelector('.slot-card');
+    if (!slotEl || !slotEl.animate) return;
+    slotEl.animate(
+      [
+        { transform: 'translateY(-36px) scale(1.14)', boxShadow: '0 0 34px rgba(232,208,148,0.75)' },
+        { transform: 'translateY(4px) scale(0.98)', offset: 0.72 },
+        { transform: 'none', boxShadow: 'none' },
+      ],
+      { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
+  });
 }
 
 function rotate() {
@@ -236,9 +255,11 @@ function confirm() {
 
   revealTimer = setTimeout(
     () => {
+      const targetIdx = picks.length;
       picks.push({ card, reversed, turned });
       pending.value = null;
       phase.value = 'orienting';
+      animateCardIntoSlot(targetIdx);
       if (picks.length === CARDS_PER_DRAW) {
         playBronzeBell();
         hapticTap([14, 30, 18]);
@@ -1037,12 +1058,14 @@ function onFanKey(evt) {
   box-shadow: 0 8px 20px rgba(10, 28, 25, 0.2);
 }
 
-/* Luxury Neo-Chinese Celadon & Gilt-Gold Tarot Back */
+/* Luxury Neo-Chinese Celadon & Gilt-Gold Sun-Moon Filigree Tarot Back */
 .side.back {
   border: 1.5px solid #cfa962;
   background:
-    radial-gradient(circle at 50% 35%, rgba(212, 180, 117, 0.25), transparent 62%),
-    linear-gradient(155deg, #194d47 0%, #0e2c29 100%);
+    radial-gradient(circle at 50% 34%, rgba(232, 200, 120, 0.32), transparent 58%),
+    repeating-linear-gradient(45deg, rgba(232, 200, 120, 0.06) 0 1px, transparent 1px 10px),
+    repeating-linear-gradient(-45deg, rgba(232, 200, 120, 0.06) 0 1px, transparent 1px 10px),
+    linear-gradient(155deg, #1b564f 0%, #0d2926 100%);
   overflow: hidden;
 }
 
@@ -1050,8 +1073,29 @@ function onFanKey(evt) {
   position: absolute;
   inset: 5px;
   border-radius: 6px;
-  border: 1px solid rgba(218, 186, 122, 0.45);
+  border: 1px solid rgba(232, 200, 120, 0.56);
+  box-shadow: inset 0 0 12px rgba(232, 200, 120, 0.14);
   pointer-events: none;
+}
+
+.back-frame::before {
+  content: '☽';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  color: rgba(238, 212, 148, 0.72);
+}
+
+.back-frame::after {
+  content: '☀';
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  color: rgba(238, 212, 148, 0.72);
 }
 
 .card .side.back::after {

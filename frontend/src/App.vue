@@ -23,6 +23,7 @@ import GlobalCosmosBackdrop from './components/vfx/GlobalCosmosBackdrop.vue';
 import GlobalClickSpark from './components/vfx/GlobalClickSpark.vue';
 import CelestialOrbWebGL from './components/vfx/CelestialOrbWebGL.vue';
 import { startSiteSpotlightTour } from './utils/vfx/siteTour.js';
+import { AI_EMOTION_SHUTTERS } from './utils/psychology.js';
 import AdminDashboardStudio from './components/admin/AdminDashboardStudio.vue';
 import ChatRichCard from './components/chat/ChatRichCard.vue';
 
@@ -58,6 +59,37 @@ const {
 } = storeToRefs(store);
 
 const draftInput = ref('');
+const ambientMood = ref('neutral'); // 'neutral' | 'calm' | 'focus' | 'breakthrough' | 'mystic'
+const activeEmotionKey = ref('');
+
+const VIEW_MOOD_MAP = {
+  daily: 'neutral',
+  natal: 'focus',
+  report: 'breakthrough',
+  fortune: 'focus',
+  synastry: 'mystic',
+  almanac: 'breakthrough',
+  divination: 'mystic',
+  profile: 'calm',
+  knowledge: 'calm',
+};
+
+watch(activeView, (v) => {
+  if (v !== 'chat') {
+    ambientMood.value = VIEW_MOOD_MAP[v] || 'neutral';
+  }
+});
+
+async function onEmotionShutter(shutter) {
+  activeEmotionKey.value = shutter.key;
+  ambientMood.value = shutter.mood;
+  const prof = welcomeContextProfile.value;
+  if (prof && prof.source === 'app' && prof.id) {
+    await store.activateAppProfile(prof.id);
+  }
+  activeView.value = 'chat';
+  await store.sendMessage(shutter.prompt);
+}
 const composerInputEl = ref(null);
 const chatScrollEl = ref(null);
 const copiedId = ref(null);
@@ -418,10 +450,14 @@ async function copyReply(msg) {
 
 function currentPhaseLabel(msg) {
   const running = (msg.steps || []).find((s) => s.status === 'running');
-  if (!running) return '正在准备推演…';
-  if (running.step_no === 5 && msg.text) return '正在输出解读…';
-  if (running.step_no === 5) return '正在结合推算结果与典籍撰写解读…';
-  return running.summary || `正在执行：${running.title}…`;
+  if (!running) return '星轨初启 · 正在准备推演…';
+  if (running.step_no === 1) return '观象明意 · 正在聆听你的核心关切…';
+  if (running.step_no === 2) return '校历排盘 · 正在按真太阳时推算四柱与星象…';
+  if (running.step_no === 3) return '溯源经典 · 正在检索《穷通宝鉴》《滴天髓》等典籍原典…';
+  if (running.step_no === 4) return '参验校验 · 正在交叉比对命盘与典籍脉络…';
+  if (running.step_no === 5 && msg.text) return '落笔解惑 · 正在为你凝炼温和指引…';
+  if (running.step_no === 5) return '融会贯通 · 正在结合排盘与原典起草答复…';
+  return running.summary || `正在推演：${running.title}…`;
 }
 
 function completedWorkflowLabel(msg) {
@@ -485,7 +521,12 @@ function onDrawerLinkClick(e) {
 
 <template>
   <!-- Full-Viewport Living OGL WebGL Celestial Backdrop + Global ClickSpark -->
-  <GlobalCosmosBackdrop :theme="theme" :season="solarTerm?.season || 'winter'" :motion-level="motionLevel" />
+  <GlobalCosmosBackdrop
+    :theme="theme"
+    :season="solarTerm?.season || 'winter'"
+    :motion-level="motionLevel"
+    :ambient-mood="ambientMood"
+  />
   <GlobalClickSpark :motion-level="motionLevel" :theme="theme" />
 
   <div class="app-shell">
@@ -856,6 +897,23 @@ function onDrawerLinkClick(e) {
                 <div v-else class="welcome-profile-bar empty">
                   <span>尚未保存个人命盘，可直接提问或</span>
                   <button type="button" class="wpb-link" @click="activeView = 'natal'">先去排盘建档 →</button>
+                </div>
+
+                <!-- Emotion-First Quick Shutters (Triggers Ambient WebGL Mood Sync!) -->
+                <div class="emotion-shutter-bar">
+                  <span class="es-lbl">此刻心境快门：</span>
+                  <button
+                    v-for="sh in AI_EMOTION_SHUTTERS"
+                    :key="sh.key"
+                    type="button"
+                    class="es-chip"
+                    :class="{ active: activeEmotionKey === sh.key }"
+                    @mouseenter="ambientMood = sh.mood"
+                    @click="onEmotionShutter(sh)"
+                  >
+                    <strong>{{ sh.label }}</strong>
+                    <span>· {{ sh.sub }}</span>
+                  </button>
                 </div>
 
                 <div class="prompt-grid">
@@ -2127,6 +2185,49 @@ function onDrawerLinkClick(e) {
   max-width: 540px;
   color: var(--ink-500);
   font-size: 14.5px;
+}
+
+.emotion-shutter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 680px;
+  margin: 0 auto 14px;
+}
+
+.es-lbl {
+  font-size: 12px;
+  color: var(--ink-500);
+  font-weight: 600;
+}
+
+.es-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--jade-950);
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: transform 0.16s var(--ease-spring), border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.es-chip span {
+  color: var(--ink-500);
+  font-weight: 400;
+}
+
+.es-chip:hover,
+.es-chip.active {
+  border-color: #cfa962;
+  transform: translateY(-1.5px);
+  box-shadow: 0 4px 14px rgba(207, 169, 98, 0.24);
 }
 
 .welcome-profile-bar {

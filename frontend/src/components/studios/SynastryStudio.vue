@@ -1,15 +1,16 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { storeToRefs } from 'pinia';
+import NumberFlow from '@number-flow/vue';
 import { useAgentStore } from '../../stores/agent.js';
 import { charStyle, splitPillar } from '../../utils/wuxing.js';
+import { buildSynastryPsychology } from '../../utils/psychology.js';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
 import CityPicker from '../common/CityPicker.vue';
 import SynastryGravityChart from '../visuals/SynastryGravityChart.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
-import NumberTicker from '../vfx/NumberTicker.vue';
 import { burstGoldDust } from '../../utils/vfx/celebrate.js';
-import { playBronzeBell } from '../../utils/vfx/soundscape.js';
+import { playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat']);
 const store = useAgentStore();
@@ -46,6 +47,21 @@ const errorText = ref('');
 const result = ref(null);
 const showShare = ref(false);
 const shareData = ref(null);
+const copiedScriptIdx = ref(-1);
+const synPsych = computed(() => buildSynastryPsychology(result.value));
+
+async function copyNvcScript(text, idx) {
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedScriptIdx.value = idx;
+    playGuqinPluck(3);
+    setTimeout(() => {
+      if (copiedScriptIdx.value === idx) copiedScriptIdx.value = -1;
+    }, 1800);
+  } catch {
+    /* ignore */
+  }
+}
 
 function fillFromSaved(targetRef, profId) {
   const row = mockDb.value.profiles.find((p) => p.id === profId);
@@ -105,15 +121,20 @@ function askAiSynastry() {
 function openShare() {
   if (!result.value) return;
   const r = result.value;
+  const sp = synPsych.value;
   shareData.value = {
     filename: `synastry-${r.person_a.name}-${r.person_b.name}`,
-    dateLabel: `${r.relation_label} · 双盘对照`,
-    headline: `${r.person_a.name} × ${r.person_b.name}`,
-    subtitle: `太阳${r.person_a.astro_summary.sun_sign} × 太阳${r.person_b.astro_summary.sun_sign} · 日主 ${r.person_a.bazi.day} / ${r.person_b.bazi.day}`,
+    posterTheme: 'ink-gold',
+    dateLabel: `${r.relation_label} · 双星引力图鉴`,
+    headline: sp?.metaphor || `${r.person_a.name} × ${r.person_b.name}`,
+    subtitle: `${r.person_a.name}（太阳${r.person_a.astro_summary.sun_sign}）× ${r.person_b.name}（太阳${r.person_b.astro_summary.sun_sign}）`,
     score: r.overall_score,
-    body: (r.complement_notes || []).join('；'),
-    bulletsTitle: '核心互动亮点',
-    bullets: (r.bazi_highlights || []).slice(0, 3).map((h) => `${h.title}：${h.detail}`),
+    body: sp?.metaphorDesc || (r.complement_notes || []).join('；'),
+    bulletsTitle: '关系和谐亮点与沟通密码',
+    bullets: [
+      ...(r.bazi_highlights || []).slice(0, 2).map((h) => `${h.title}：${h.detail}`),
+      ...(sp?.translators?.[0] ? [`沟通解码：${sp.translators[0].script}`] : []),
+    ],
   };
   showShare.value = true;
 }
@@ -258,7 +279,7 @@ function openShare() {
                 />
               </svg>
               <div class="syn-score-center">
-                <strong><NumberTicker :value="result.overall_score" :disabled="motionLevel === 'minimal'" /></strong>
+                <strong><NumberFlow :value="result.overall_score" /></strong>
                 <span>契合指数</span>
               </div>
             </div>
@@ -285,6 +306,37 @@ function openShare() {
 
         <!-- Dual-Star Gravity Network (ECharts) -->
         <SynastryGravityChart :result="result" :theme="theme" />
+
+        <!-- Dyadic Metaphor + NVC Attachment Conflict Translator -->
+        <section v-if="synPsych" class="panel-card nvc-panel">
+          <div class="nvc-head">
+            <div>
+              <span class="nvc-kicker">双星关系隐喻 · 依恋心理与非暴力沟通解码</span>
+              <h3 class="nvc-metaphor">{{ synPsych.metaphor }}</h3>
+              <p class="nvc-desc">{{ synPsych.metaphorDesc }}</p>
+            </div>
+            <button type="button" class="btn-outline sm" @click="openShare">生成双星引力海报</button>
+          </div>
+
+          <div class="nvc-grid">
+            <article v-for="(tr, idx) in synPsych.translators" :key="idx" class="nvc-card">
+              <div class="nvc-scene">{{ tr.scene }}</div>
+              <div class="nvc-cue">{{ tr.astroCue }}</div>
+              <div class="nvc-subtext">
+                <span>潜台词翻译：</span>{{ tr.subtext }}
+              </div>
+              <div class="nvc-script-box">
+                <div class="nvc-script-top">
+                  <span>推荐破冰话术</span>
+                  <button type="button" class="nvc-copy-btn" @click="copyNvcScript(tr.script, idx)">
+                    {{ copiedScriptIdx === idx ? '已复制 ✓' : '复制话术' }}
+                  </button>
+                </div>
+                <p>{{ tr.script }}</p>
+              </div>
+            </article>
+          </div>
+        </section>
 
         <!-- Dual Vertical Pillars Comparison -->
         <div class="dual-chart-strip">
@@ -544,6 +596,125 @@ function openShare() {
   align-items: center;
   gap: 24px;
   flex-wrap: wrap;
+}
+
+/* Dyadic Metaphor & NVC Conflict Translator */
+.nvc-panel {
+  gap: 14px;
+}
+
+.nvc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.nvc-kicker {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--amber-700);
+  letter-spacing: 0.04em;
+}
+
+.nvc-metaphor {
+  margin: 4px 0 6px;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  color: var(--jade-950);
+}
+
+.nvc-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-500);
+  max-width: 660px;
+}
+
+.nvc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.nvc-card {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nvc-scene {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--jade-950);
+}
+
+.nvc-cue {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--jade-700);
+  background: var(--jade-100);
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.nvc-subtext {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-700);
+}
+
+.nvc-subtext span {
+  font-weight: 700;
+  color: var(--amber-700);
+}
+
+.nvc-script-box {
+  margin-top: auto;
+  background: var(--bg-surface);
+  border: 1px solid rgba(207, 169, 98, 0.34);
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+
+.nvc-script-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--jade-700);
+  margin-bottom: 4px;
+}
+
+.nvc-copy-btn {
+  border: none;
+  background: var(--jade-100);
+  color: var(--jade-950);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nvc-script-box p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-700);
+}
+
+@media (max-width: 900px) {
+  .nvc-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .syn-gauge-wrap {

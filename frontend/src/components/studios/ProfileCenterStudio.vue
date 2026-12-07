@@ -7,6 +7,7 @@ import ChineseBirthPicker from '../common/ChineseBirthPicker.vue';
 import CityPicker from '../common/CityPicker.vue';
 import SpotlightCard from '../vfx/SpotlightCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
+import ConstellationGallery from '../vfx/ConstellationGallery.vue';
 
 const emit = defineEmits(['open-report', 'open-daily']);
 const store = useAgentStore();
@@ -203,6 +204,9 @@ onMounted(() => {
         <button type="button" :class="{ active: activeTab === 'profiles' }" @click="activeTab = 'profiles'">
           个人命盘档案 ({{ appProfiles.length }})
         </button>
+        <button type="button" :class="{ active: activeTab === 'constellation' }" @click="activeTab = 'constellation'">
+          ✦ 星轨与觉察馆
+        </button>
         <button type="button" :class="{ active: activeTab === 'reports' }" @click="activeTab = 'reports'">
           全景报告库 ({{ savedReports.length }})
         </button>
@@ -217,8 +221,11 @@ onMounted(() => {
         </button>
       </div>
 
+      <!-- TAB 1B: 28-Mansion Constellation Gallery & 30-Day Mood Heatmap -->
+      <ConstellationGallery v-if="activeTab === 'constellation'" :moods="moods" />
+
       <!-- TAB 1: Persistent Multi-Profiles -->
-      <div v-if="activeTab === 'profiles'" class="prof-grid">
+      <div v-else-if="activeTab === 'profiles'" class="prof-grid">
         <div v-if="!appProfiles.length" class="empty-box">
           <p>还没有建立长期档案。点击右上角「+ 新增个人 / 亲友档案」，全站所有工作台将自动同步你的专属命盘。</p>
           <button type="button" class="btn-solid" @click="openCreate">立即建立我的主档案</button>

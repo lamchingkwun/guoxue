@@ -10,6 +10,7 @@ import BorderBeam from '../vfx/BorderBeam.vue';
 import DecryptedText from '../vfx/DecryptedText.vue';
 import SpotlightCard from '../vfx/SpotlightCard.vue';
 import CelestialOrbWebGL from '../vfx/CelestialOrbWebGL.vue';
+import BambooLotShaker from '../vfx/BambooLotShaker.vue';
 import { burstGoldDust, hapticTap } from '../../utils/vfx/celebrate.js';
 import { playBambooClick, playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
@@ -33,8 +34,9 @@ const mhLoading = ref(false);
 const mhResult = ref(null);
 const mhError = ref('');
 
-// Book of Classical Answers (3-second tactile press-and-hold ritual)
+// Book of Classical Answers (Shaking Bamboo Lot Cylinder OR WebGL Orb Hold)
 const oracleQuestion = ref('');
+const oracleRitualMode = ref('shaker'); // 'shaker' | 'orb'
 const holding = ref(false);
 const holdProgress = ref(0); // 0..100
 const oracleCard = ref(null);
@@ -341,45 +343,72 @@ const HOLD_CIRC = 2 * Math.PI * 58;
           placeholder="可选：写下你此刻想问的问题…"
         />
 
-        <!-- Hold Ritual Stage with Live 220px WebGL Plasma Energy Vortex Orb -->
+        <!-- Ritual Stage: Shaking Bamboo Lot Cylinder OR WebGL Plasma Orb -->
         <div v-if="!oracleCard" class="hold-stage">
-          <button
-            ref="holdOrbEl"
-            type="button"
-            class="hold-orb hold-orb-webgl"
-            :class="{ holding }"
-            @pointerdown="startHold"
-            @pointerup="cancelHold"
-            @pointerleave="cancelHold"
-            @pointercancel="cancelHold"
-          >
-            <CelestialOrbWebGL :size="214" :energized="holding" :theme="theme" :motion-level="motionLevel">
-              <svg viewBox="0 0 132 132" width="144" height="144" class="hold-svg">
-                <circle cx="66" cy="66" r="58" fill="none" stroke="rgba(207, 169, 98, 0.28)" stroke-width="4" />
-                <circle
-                  cx="66"
-                  cy="66"
-                  r="58"
-                  fill="none"
-                  stroke="#e2bd6a"
-                  stroke-width="5"
-                  stroke-linecap="round"
-                  :stroke-dasharray="HOLD_CIRC"
-                  :stroke-dashoffset="HOLD_CIRC * (1 - holdProgress / 100)"
-                  transform="rotate(-90 66 66)"
-                />
-              </svg>
-              <div class="hold-inner">
-                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 3a4.5 4.5 0 0 1 0 9 4.5 4.5 0 0 0 0 9" />
-                  <circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
-                  <circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none" />
+          <div class="oracle-mode-seg">
+            <button
+              type="button"
+              class="om-btn"
+              :class="{ active: oracleRitualMode === 'shaker' }"
+              @click="oracleRitualMode = 'shaker'"
+            >
+              摇动签筒出签
+            </button>
+            <button
+              type="button"
+              class="om-btn"
+              :class="{ active: oracleRitualMode === 'orb' }"
+              @click="oracleRitualMode = 'orb'"
+            >
+              法球长按聚气
+            </button>
+          </div>
+
+          <BambooLotShaker
+            v-if="oracleRitualMode === 'shaker'"
+            :motion-level="motionLevel"
+            @drawn="revealOracle"
+          />
+
+          <template v-else>
+            <button
+              ref="holdOrbEl"
+              type="button"
+              class="hold-orb hold-orb-webgl"
+              :class="{ holding }"
+              @pointerdown="startHold"
+              @pointerup="cancelHold"
+              @pointerleave="cancelHold"
+              @pointercancel="cancelHold"
+            >
+              <CelestialOrbWebGL :size="214" :energized="holding" :theme="theme" :motion-level="motionLevel">
+                <svg viewBox="0 0 132 132" width="144" height="144" class="hold-svg">
+                  <circle cx="66" cy="66" r="58" fill="none" stroke="rgba(207, 169, 98, 0.28)" stroke-width="4" />
+                  <circle
+                    cx="66"
+                    cy="66"
+                    r="58"
+                    fill="none"
+                    stroke="#e2bd6a"
+                    stroke-width="5"
+                    stroke-linecap="round"
+                    :stroke-dasharray="HOLD_CIRC"
+                    :stroke-dashoffset="HOLD_CIRC * (1 - holdProgress / 100)"
+                    transform="rotate(-90 66 66)"
+                  />
                 </svg>
-                <span>{{ holding ? '凝神聚气…' : '长按开启百签' }}</span>
-              </div>
-            </CelestialOrbWebGL>
-          </button>
+                <div class="hold-inner">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 3a4.5 4.5 0 0 1 0 9 4.5 4.5 0 0 0 0 9" />
+                    <circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
+                    <circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none" />
+                  </svg>
+                  <span>{{ holding ? '凝神聚气…' : '长按开启百签' }}</span>
+                </div>
+              </CelestialOrbWebGL>
+            </button>
+          </template>
           <button type="button" class="quick-draw-link" @click="revealOracle">或直接轻点抽签</button>
         </div>
 
@@ -711,7 +740,33 @@ const HOLD_CIRC = 2 * Math.PI * 58;
   flex-direction: column;
   align-items: center;
   gap: 14px;
-  padding: 16px 0 6px;
+  padding: 8px 0 6px;
+}
+
+.oracle-mode-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  gap: 2px;
+}
+
+.om-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ink-500);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.om-btn.active {
+  background: var(--jade-900);
+  color: #fff;
+  font-weight: 600;
 }
 
 .hold-orb {

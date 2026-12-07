@@ -6,7 +6,7 @@ import { charStyle } from '../../utils/wuxing.js';
 import ChineseBirthPicker from '../common/ChineseBirthPicker.vue';
 import CityPicker from '../common/CityPicker.vue';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
-import AtroposCard from '../vfx/AtroposCard.vue';
+import ArchetypeTotemCard from '../vfx/ArchetypeTotemCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
 
 const props = defineProps({
@@ -447,71 +447,15 @@ onMounted(async () => {
 
       <!-- Full Editorial Magazine Report -->
       <article v-else-if="report" class="report-article">
-        <!-- 1. 3D Holographic Soul Archetype Magazine Hero (Action Buttons Outside 3D Plane for 100% Clickability) -->
-        <div class="mag-hero-shell">
-          <div class="mh-actions-float no-print">
-            <button type="button" class="btn-outline sm" @click="openReportShare">生成电影海报长图</button>
-            <button type="button" class="btn-outline sm" @click="printReport">打印 / 导出 PDF</button>
-            <button type="button" class="btn-solid sm" @click="askWholeReportAi">向 AI 追问报告</button>
-          </div>
-
-          <AtroposCard
-            :disabled="motionLevel === 'minimal'"
-            :holo="motionLevel === 'rich'"
-            :rotate-x-max="4"
-            :rotate-y-max="4"
-            :active-offset="14"
-            class="mag-hero-atropos"
-          >
-          <header class="mag-hero">
-            <BorderBeam :active="motionLevel !== 'minimal'" :duration="9" color-from="#22786f" color-via="#cfa962" />
-            <div class="mh-top-row">
-              <div class="mh-kicker-row">
-                <span class="mh-kicker">三盘全景深度报告 · {{ report.target_year }} 年度典藏版</span>
-                <span class="vfx-gilt-pill rarity-badge">组合图鉴稀缺度 Top {{ soulRarityPct }}%</span>
-              </div>
-            </div>
-
-            <h1 class="mh-headline" data-atropos-offset="3">{{ report.headline }}</h1>
-            <div class="mh-tags">
-              <span v-for="t in report.tags || []" :key="t" class="mh-tag">{{ t }}</span>
-              <span class="mh-meta-inline">
-                {{ report.profile_name }} · {{ report.meta?.solar }}（{{ report.meta?.lunar }}）· {{ report.meta?.birth_time }}
-                <template v-if="report.meta?.birth_place"> · {{ report.meta.birth_place }}</template>
-              </span>
-            </div>
-
-            <!-- 3-System Identity Strip -->
-            <div class="tri-strip">
-              <div v-if="report.meta?.bazi" class="tri-card">
-                <span class="tri-lbl">四柱八字</span>
-                <div class="tri-pillars">
-                  <span v-for="k in ['year', 'month', 'day', 'time']" :key="k" class="tp-pair">
-                    <template v-if="report.meta.bazi[k]">
-                      <span class="tp-ch" :style="charStyle(report.meta.bazi[k][0])">{{ report.meta.bazi[k][0] }}</span>
-                      <span class="tp-ch" :style="charStyle(report.meta.bazi[k][1])">{{ report.meta.bazi[k][1] }}</span>
-                    </template>
-                    <span v-else class="tp-unk">未知</span>
-                  </span>
-                </div>
-              </div>
-
-              <div class="tri-card">
-                <span class="tri-lbl">紫微斗数</span>
-                <strong class="tri-val">{{ report.meta?.ziwei_bureau }} · 命宫{{ report.meta?.ziwei_ming }}</strong>
-              </div>
-
-              <div class="tri-card">
-                <span class="tri-lbl">西洋占星</span>
-                <strong class="tri-val">
-                  太阳{{ report.meta?.astro_summary?.sun_sign || '—' }} · 月亮{{ report.meta?.astro_summary?.moon_sign || '—' }}
-                  <template v-if="report.meta?.astro_summary?.asc_sign"> · 上升{{ report.meta.astro_summary.asc_sign }}</template>
-                </strong>
-              </div>
-            </div>
-          </header>
-          </AtroposCard>
-        </div>
+        <!-- 1. 3D Double-Sided Collectible Holographic Soul Archetype Totem Card -->
+        <ArchetypeTotemCard
+          :report="report"
+          :rarity-pct="soulRarityPct"
+          :motion-level="motionLevel"
+          @share="openReportShare"
+          @print="printReport"
+          @ask-ai="askWholeReportAi"
+        />
 
         <!-- 2. Visual Analytics Row: 5-Element Radar + 80-Year Life Curve -->
         <section class="charts-row">

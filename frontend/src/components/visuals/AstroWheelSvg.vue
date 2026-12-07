@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAgentStore } from '../../stores/agent.js';
+import { computeLiveTransitPlanets } from '../../utils/psychology.js';
 
 const props = defineProps({
   astro: { type: Object, required: true },
@@ -9,6 +10,8 @@ const props = defineProps({
 });
 
 const { theme } = storeToRefs(useAgentStore());
+const showTransits = ref(false);
+const liveTransitsRaw = computed(() => (showTransits.value ? computeLiveTransitPlanets(new Date()) : []));
 
 const hoveredPlanet = ref(null);
 const lockedPlanet = ref(null);
@@ -248,6 +251,53 @@ const aspectChords = computed(() => {
   return out;
 });
 
+const placedTransits = computed(() => {
+  if (!showTransits.value) return [];
+  return liveTransitsRaw.value.map((t) => {
+    const pos = polar(199, t.lon);
+    const chord = polar(R_ASPECT, t.lon);
+    return { ...t, x: pos.x, y: pos.y, cx: chord.x, cy: chord.y };
+  });
+});
+
+const transitHits = computed(() => {
+  if (!showTransits.value || !placedTransits.value.length || !placedPlanets.value.length) return [];
+  const ASPECT_DEFS = [
+    { deg: 0, label: '合相', orb: 5.5 },
+    { deg: 120, label: '三合拱', orb: 5.0 },
+    { deg: 90, label: '四分刑', orb: 4.5 },
+    { deg: 180, label: '二分冲', orb: 5.0 },
+    { deg: 60, label: '六合', orb: 4.0 },
+  ];
+  const hits = [];
+  for (const tp of placedTransits.value) {
+    for (const np of placedPlanets.value) {
+      let diff = Math.abs(tp.lon - np.lon) % 360;
+      if (diff > 180) diff = 360 - diff;
+      for (const def of ASPECT_DEFS) {
+        const orb = Math.abs(diff - def.deg);
+        if (orb <= def.orb) {
+          hits.push({
+            id: `tr-${tp.key}-${np.key}-${def.label}`,
+            tCn: tp.cn,
+            tSym: tp.sym,
+            nCn: np.cn,
+            nSym: np.sym,
+            aspect: def.label,
+            orb: orb.toFixed(1),
+            x1: tp.cx,
+            y1: tp.cy,
+            x2: np.cx,
+            y2: np.cy,
+          });
+          break;
+        }
+      }
+    }
+  }
+  return hits.sort((a, b) => Number(a.orb) - Number(b.orb)).slice(0, 6);
+});
+
 const activePlanetObj = computed(() => {
   if (!activePlanetKey.value) return null;
   const p = placedPlanets.value.find((item) => item.key === activePlanetKey.value);
@@ -265,6 +315,17 @@ const activePlanetObj = computed(() => {
 
 <template>
   <div class="astro-wheel-wrap" :class="{ 'is-dark': theme === 'dark' }">
+    <div class="wheel-top-bar">
+      <button
+        type="button"
+        class="transit-toggle-btn"
+        :class="{ active: showTransits }"
+        @click="showTransits = !showTransits"
+      >
+        <span>✦ {{ showTransits ? '已叠加今日实时天象（行运 Transit）' : '叠加今日实时天象（行运 Transit）' }}</span>
+      </button>
+    </div>
+
     <svg
       class="astro-svg"
       viewBox="0 0 420 420"
@@ -427,6 +488,48 @@ const activePlanetObj = computed(() => {
         </text>
       </g>
 
+      <!-- Live Sky Transit Aspect Beams (when toggled ON) -->
+      <g v-if="showTransits && transitHits.length">
+        <line
+          v-for="th in transitHits"
+          :key="th.id"
+          :x1="th.x1"
+          :y1="th.y1"
+          :x2="th.x2"
+          :y2="th.y2"
+          stroke="#f3d27d"
+          stroke-width="1.65"
+          stroke-dasharray="4 3"
+          opacity="0.9"
+          filter="url(#astro-glow)"
+        />
+      </g>
+
+      <!-- Live Sky Transit Outer Planetary Nodes -->
+      <g v-if="showTransits && placedTransits.length">
+        <g v-for="tp in placedTransits" :key="'tr-' + tp.key">
+          <circle
+            :cx="tp.x"
+            :cy="tp.y"
+            r="9"
+            fill="#173834"
+            stroke="#f3d27d"
+            stroke-width="1.5"
+            filter="url(#astro-glow)"
+          />
+          <text
+            :x="tp.x"
+            :y="tp.y + 0.5"
+            fill="#f7e2a4"
+            text-anchor="middle"
+            dominant-baseline="central"
+            class="transit-glyph"
+          >
+            {{ tp.sym }}
+          </text>
+        </g>
+      </g>
+
       <!-- Dynamic Center Emblem -->
       <circle :cx="CX" :cy="CY" :r="activePlanetObj ? 23 : 17" class="wheel-center-disc" stroke-width="1.2" />
       <template v-if="activePlanetObj">
@@ -465,6 +568,17 @@ const activePlanetObj = computed(() => {
         <span class="hover-tip">· 悬停行星查看相位</span>
       </template>
     </div>
+
+    <!-- Live Sky Transit Impact Strip -->
+    <div v-if="showTransits" class="transit-readout">
+      <span class="tr-badge">今日实时行运触动</span>
+      <template v-if="transitHits.length">
+        <span v-for="th in transitHits.slice(0, 4)" :key="'txt-' + th.id" class="tr-chip">
+          行运{{ th.tSym }}{{ th.tCn }} {{ th.aspect }} 本命{{ th.nSym }}{{ th.nCn }}（{{ th.orb }}°）
+        </span>
+      </template>
+      <span v-else class="tr-empty">今日行运星象与本命盘呈温和流动，无强容许度紧相位。</span>
+    </div>
   </div>
 </template>
 
@@ -474,6 +588,75 @@ const activePlanetObj = computed(() => {
   flex-direction: column;
   align-items: center;
   gap: 10px;
+}
+
+.wheel-top-bar {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.transit-toggle-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.transit-toggle-btn:hover {
+  border-color: #cfa962;
+  color: var(--jade-950);
+}
+
+.transit-toggle-btn.active {
+  border-color: #e2bd6a;
+  background: linear-gradient(135deg, rgba(207, 169, 98, 0.24), rgba(59, 176, 164, 0.18));
+  color: var(--jade-950);
+  box-shadow: 0 0 14px rgba(207, 169, 98, 0.28);
+}
+
+.transit-glyph {
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.transit-readout {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid rgba(207, 169, 98, 0.36);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+
+.tr-badge {
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(207, 169, 98, 0.22);
+  color: var(--amber-700);
+}
+
+.tr-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--jade-950);
+}
+
+.tr-empty {
+  color: var(--ink-500);
 }
 
 .astro-svg {

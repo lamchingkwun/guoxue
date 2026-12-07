@@ -4,12 +4,13 @@ import { storeToRefs } from 'pinia';
 import gsap from 'gsap';
 import { useAgentStore } from '../../stores/agent.js';
 import BorderBeam from '../vfx/BorderBeam.vue';
-import { playGuqinPluck } from '../../utils/vfx/soundscape.js';
+import { playBambooClick, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat']);
 const store = useAgentStore();
 const { sessionSummary, motionLevel } = storeToRefs(store);
 const heroCardEl = ref(null);
+const sealEl = ref(null);
 
 const targetDate = ref(new Date().toISOString().slice(0, 10));
 const targetTime = ref('');
@@ -62,6 +63,14 @@ async function runQuery() {
           heroCardEl.value,
           { rotateX: -12, y: -8, opacity: 0.45, transformPerspective: 900 },
           { rotateX: 0, y: 0, opacity: 1, duration: 0.42, ease: 'power3.out', clearProps: 'transform' },
+        );
+      }
+      if (sealEl.value) {
+        playBambooClick(2);
+        gsap.fromTo(
+          sealEl.value,
+          { scale: 2.25, rotation: -24, opacity: 0 },
+          { scale: 1, rotation: -6, opacity: 1, duration: 0.44, delay: 0.14, ease: 'back.out(1.7)' },
         );
       }
     }
@@ -176,7 +185,7 @@ function askAiAlmanac() {
         <div class="hero-left">
           <div class="solar-seal-row">
             <div class="solar-big">{{ result.almanac.solar }}</div>
-            <span class="cinnabar-seal">{{ result.almanac.zhixing }}日</span>
+            <span ref="sealEl" class="cinnabar-seal">{{ result.almanac.zhixing }}日</span>
           </div>
           <div class="lunar-line">
             农历 {{ result.almanac.lunar.label }}（{{ result.almanac.lunar.year_ganzhi }}年 · {{ result.almanac.lunar.month_ganzhi }}月 · {{ result.almanac.lunar.day_ganzhi }}日）
