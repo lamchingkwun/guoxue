@@ -90,7 +90,7 @@ const FRAG = /* glsl */ `
     // Flowing diagonal silk / aurora curtains
     float wave1 = exp(-pow((st.y - 0.68 - 0.18 * sin(st.x * 3.2 + t * 1.8 + q * 2.4)), 2.0) * 11.0);
     float wave2 = exp(-pow((st.y - 0.28 + 0.16 * cos(st.x * 2.6 - t * 1.5 + r * 2.2)), 2.0) * 12.0);
-    float pointerGlow = exp(-dMouse * 2.4) * 0.42 * uIntensity;
+    float pointerGlow = exp(-dMouse * 2.8) * 0.16 * uIntensity;
 
     vec3 col;
     if (uDark > 0.5) {

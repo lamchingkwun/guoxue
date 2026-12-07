@@ -12,6 +12,7 @@ const STORAGE_KEY_VAULT = 'suanmin_vault_v1';
 const STORAGE_KEY_GUIDE_COLLAPSED = 'suanmin_guide_collapsed_v1';
 const STORAGE_KEY_MOTION = 'suanmin_motion_level_v1';
 const STORAGE_KEY_SOUND = 'suanmin_sound_enabled_v1';
+const STORAGE_KEY_CURSOR_VFX = 'suanmin_cursor_vfx_v1';
 
 function loadInitialMotion() {
   try {
@@ -164,6 +165,15 @@ export const useAgentStore = defineStore('agent', () => {
     })(),
   );
   const skipDailySeal = ref(loadSkipDailySeal());
+  const cursorVfxEnabled = ref(
+    (() => {
+      try {
+        return localStorage.getItem(STORAGE_KEY_CURSOR_VFX) !== '0';
+      } catch {
+        return true;
+      }
+    })(),
+  );
   const moods = ref([]);
   const cities = ref([]);
   const cityProvinces = ref([]);
@@ -171,6 +181,15 @@ export const useAgentStore = defineStore('agent', () => {
   function toggleSkipDailySeal() {
     skipDailySeal.value = !skipDailySeal.value;
     saveSkipDailySeal(skipDailySeal.value);
+  }
+
+  function toggleCursorVfx() {
+    cursorVfxEnabled.value = !cursorVfxEnabled.value;
+    try {
+      localStorage.setItem(STORAGE_KEY_CURSOR_VFX, cursorVfxEnabled.value ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
   }
 
   function toggleHomeGuide() {
@@ -1303,6 +1322,8 @@ export const useAgentStore = defineStore('agent', () => {
     toggleHomeGuide,
     skipDailySeal,
     toggleSkipDailySeal,
+    cursorVfxEnabled,
+    toggleCursorVfx,
     openGuideModal,
     moods,
     cities,

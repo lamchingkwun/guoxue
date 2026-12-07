@@ -40,6 +40,7 @@ const {
   motionLevel,
   soundEnabled,
   skipDailySeal,
+  cursorVfxEnabled,
   persona,
   appProfiles,
   savedReports,
@@ -527,7 +528,7 @@ function onDrawerLinkClick(e) {
     :motion-level="motionLevel"
     :ambient-mood="ambientMood"
   />
-  <GlobalClickSpark :motion-level="motionLevel" :theme="theme" />
+  <GlobalClickSpark :motion-level="motionLevel" :theme="theme" :enabled="cursorVfxEnabled" />
 
   <div class="app-shell">
     <!-- Mobile Drawer Scrim -->
@@ -1527,14 +1528,23 @@ function onDrawerLinkClick(e) {
               {{ soundEnabled ? '东方声景：已开启' : '东方声景：静音' }}
             </button>
           </div>
-          <button
-            type="button"
-            class="pref-theme-btn"
-            style="width: 100%; margin-top: 8px"
-            @click="launchSpotlightTour"
-          >
-            启动全站交互聚光灯导览 →
-          </button>
+          <div class="pref-theme-row" style="margin-top: 8px">
+            <button
+              type="button"
+              class="pref-theme-btn"
+              :class="{ active: cursorVfxEnabled }"
+              @click="store.toggleCursorVfx()"
+            >
+              {{ cursorVfxEnabled ? '鼠标星尘微环：已开启' : '鼠标星尘微环：已关闭' }}
+            </button>
+            <button
+              type="button"
+              class="pref-theme-btn"
+              @click="launchSpotlightTour"
+            >
+              启动聚光灯导览 →
+            </button>
+          </div>
         </div>
 
         <!-- Collapsible Advanced Connection (hidden by default unless GitHub Pages lacks backend) -->
