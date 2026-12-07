@@ -44,6 +44,7 @@ function mountAtropos() {
       shadowScale: props.shadowScale,
       shadow: true,
       highlight: true,
+      rotateTouch: false,
       duration: 240,
     });
   } catch {
