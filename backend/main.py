@@ -27,7 +27,7 @@ from backend.rag.retriever import HybridKnowledgeBase
 from backend.storage.app_store import AppPersistenceStore
 from backend.storage.mock_db import MockTestDB
 from backend.storage.trace_logger import TraceLogger
-from backend.tools.almanac_tool import query_almanac
+from backend.tools.almanac_tool import query_almanac, scan_auspicious_dates
 from backend.tools.astro_tool import calc_astrology
 from backend.tools.bazi_tool import _CITIES as OFFLINE_CITIES, calc_bazi
 from backend.tools.daily_tool import calc_daily_fortune, calc_weekly_fortune
@@ -37,7 +37,7 @@ from backend.tools.knowledge_tool import search_knowledge
 from backend.tools.mock_write_tools import UnauthorizedWriteError
 from backend.tools.report_tool import generate_panoramic_report
 from backend.tools.synastry_tool import calc_synastry
-from backend.tools.ziwei_tool import calc_ziwei, calibrate_birth_hour
+from backend.tools.ziwei_tool import calc_ziwei, calibrate_birth_hour, calibrate_birth_hour_by_events
 
 settings = get_settings()
 provider_store = ProviderStore(settings)
@@ -695,6 +695,45 @@ async def studio_calc_fortune(req: FortuneToolRequest) -> dict[str, Any]:
     }
 
 
+class AlmanacScanRequest(BaseModel):
+    session_id: str | None = None
+    start_date: str | None = None
+    days: int = Field(default=30, ge=7, le=45)
+    activity: str = "签约"
+    use_session_bazi: bool = True
+
+
+class LifeEventItem(BaseModel):
+    year: int = Field(..., ge=1920, le=2100)
+    category: str = "career"
+    note: str = ""
+
+
+class CalibrateEventsRequest(BaseModel):
+    calendar: CalendarType = CalendarType.SOLAR
+    birth_date: str
+    is_leap_month: bool = False
+    gender: Gender | None = None
+    birth_place: str | None = None
+    events: list[LifeEventItem] = Field(..., min_length=1, max_length=5)
+
+
+@app.post("/api/tools/almanac-scan")
+async def studio_scan_almanac(req: AlmanacScanRequest) -> dict[str, Any]:
+    """Scan the next N days (default 30) to surface optimal auspicious dates compatible with active Bazi chart."""
+    session = state_store.get_or_create(req.session_id) if req.session_id else None
+    bazi_chart = session.bazi_chart if (session and req.use_session_bazi) else None
+    try:
+        return scan_auspicious_dates(
+            start_date=req.start_date,
+            days=req.days,
+            activity=req.activity,
+            bazi_chart=bazi_chart,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/tools/almanac")
 async def studio_query_almanac(req: AlmanacToolRequest) -> dict[str, Any]:
     """Query Huangli almanac with optional session Bazi natal conflict check."""
@@ -1095,6 +1134,22 @@ async def studio_calibrate_hour(req: CalibrateHourRequest) -> dict[str, Any]:
             is_leap_month=req.is_leap_month,
             gender=req.gender.value if req.gender else None,
             period=req.period,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/tools/calibrate-events")
+async def studio_calibrate_events(req: CalibrateEventsRequest) -> dict[str, Any]:
+    """Reverse-calibrate birth hour across all 12 Shichen using historical life milestone years."""
+    try:
+        return calibrate_birth_hour_by_events(
+            birth_date=req.birth_date,
+            calendar=req.calendar.value,
+            is_leap_month=req.is_leap_month,
+            gender=req.gender.value if req.gender else None,
+            birth_place=req.birth_place,
+            events=[e.model_dump() for e in req.events],
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

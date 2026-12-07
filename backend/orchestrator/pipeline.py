@@ -855,6 +855,42 @@ class SixStepOrchestrator:
                 "spread": tr_f.get("spread_name") or tr_f.get("spread"),
                 "cards": tr_f.get("cards") or [],
             })
+        if "bazi_fortune" in facts or "fortune" in facts:
+            ft_f = facts.get("bazi_fortune") or facts.get("fortune") or {}
+            dy = ft_f.get("active_dayun") or {}
+            ln = ft_f.get("liunian") or {}
+            if dy or ln:
+                rich_cards.append({
+                    "type": "fortune",
+                    "target_year": ft_f.get("target_year"),
+                    "dayun": dy.get("ganzhi"),
+                    "dayun_span": f"{dy.get('start_age', '')}–{dy.get('end_age', '')}岁" if dy.get("start_age") is not None else "",
+                    "dayun_theme": dy.get("theme"),
+                    "liunian": ln.get("ganzhi"),
+                    "liunian_tengod": ln.get("ten_god"),
+                    "liunian_theme": ln.get("theme"),
+                })
+        if "synastry" in facts:
+            sy_f = facts["synastry"] or {}
+            if sy_f.get("overall_score") is not None:
+                rich_cards.append({
+                    "type": "synastry",
+                    "person_a": (sy_f.get("person_a") or {}).get("name") or "甲方",
+                    "person_b": (sy_f.get("person_b") or {}).get("name") or "乙方",
+                    "overall_score": sy_f.get("overall_score"),
+                    "dimensions": (sy_f.get("dimensions") or [])[:4],
+                })
+        if "meihua" in facts:
+            mh_f = facts["meihua"] or {}
+            if mh_f.get("ben_gua"):
+                rich_cards.append({
+                    "type": "meihua",
+                    "ben_gua": (mh_f.get("ben_gua") or {}).get("name"),
+                    "hu_gua": (mh_f.get("hu_gua") or {}).get("name"),
+                    "bian_gua": (mh_f.get("bian_gua") or {}).get("name"),
+                    "moving_yao": mh_f.get("moving_yao"),
+                    "verdict": ((mh_f.get("ti_yong") or {}).get("bian") or {}).get("verdict") or "",
+                })
         if rich_cards:
             await self._emit(on_event, {"type": "rich_cards_ready", "cards": rich_cards})
 

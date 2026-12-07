@@ -4,7 +4,7 @@
   "description": "融合四柱八字、西洋占星、紫微斗数、传统黄历与 78 张塔罗的东方典籍智能体",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f7f6f2",
+  "background_color": "#0c1b1a",
   "theme_color": "#144944",
   "orientation": "portrait-primary",
   "icons": [

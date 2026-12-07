@@ -10,12 +10,29 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          echarts: ['echarts'],
-          gsap: ['gsap'],
-          three: ['three'],
-          motion: ['motion-v', '@number-flow/vue', '@formkit/auto-animate'],
-          vfx: ['ogl', 'atropos', 'canvas-confetti', 'driver.js'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('/echarts/') || id.includes('/zrender/')) return 'echarts';
+          if (id.includes('/three/')) return 'three';
+          if (id.includes('/gsap/')) return 'gsap';
+          if (
+            id.includes('/motion-v/') ||
+            id.includes('/framer-motion/') ||
+            id.includes('/@number-flow/') ||
+            id.includes('/@formkit/auto-animate/')
+          ) {
+            return 'motion';
+          }
+          if (
+            id.includes('/ogl/') ||
+            id.includes('/atropos/') ||
+            id.includes('/canvas-confetti/') ||
+            id.includes('/driver.js/')
+          ) {
+            return 'vfx';
+          }
+          if (id.includes('/markdown-it/') || id.includes('/dompurify/')) return 'markdown';
+          return undefined;
         },
       },
     },

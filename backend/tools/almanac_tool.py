@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -117,4 +117,121 @@ async def query_almanac(
         "weather": weather_data,
         "weather_status": weather_status,
         "warnings": warnings,
+    }
+
+
+WEEKDAY_CN = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+
+def scan_auspicious_dates(
+    *,
+    start_date: str | None = None,
+    days: int = 30,
+    activity: str = "签约",
+    bazi_chart: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Scan a multi-day horizon (default 30 days) for optimal activity + natal-compatible auspicious dates."""
+    if start_date:
+        parts = start_date.strip().split("-")
+        if len(parts) != 3:
+            raise ValueError(f"起始日期格式错误「{start_date}」，需为 YYYY-MM-DD。")
+        y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
+        if not (1900 <= y <= 2100):
+            raise ValueError(f"黄历择日仅支持 1900–2100 年，输入年份 {y} 超出范围。")
+        base = date(y, m, d)
+    else:
+        base = date.today()
+
+    span = max(7, min(45, int(days or 30)))
+    cal_items: list[dict[str, Any]] = []
+    auspicious_count = 0
+    caution_count = 0
+
+    for offset in range(span):
+        g = base + timedelta(days=offset)
+        try:
+            alm = _legacy_almanac.compute(g, None, None, want_cast=False)
+        except SystemExit as exc:
+            raise ValueError(f"黄历推演失败：{exc}") from exc
+
+        assessment = evaluate_almanac_bazi_conflicts(
+            almanac=alm,
+            bazi=bazi_chart,
+            activity=activity,
+            weather=None,
+        )
+        verdict = str(assessment.get("verdict") or "平")
+        conflicts = assessment.get("conflicts") or []
+        bazi_conflicts = [c for c in conflicts if c.get("source") == "bazi" or "本命" in str(c.get("title") or "")]
+        matched_yi = assessment.get("matched_yi") or []
+        matched_ji = assessment.get("matched_ji") or []
+        tianshen = alm.get("tianshen") or {}
+        good_hours = alm.get("auspicious_hours") or []
+
+        if verdict.startswith("吉"):
+            score = 84
+            level = "good"
+        elif verdict.startswith("凶"):
+            score = 38
+            level = "bad"
+        else:
+            score = 65
+            level = "caution"
+
+        if tianshen.get("luck") == "吉":
+            score += 6
+        if matched_yi:
+            score += min(8, len(matched_yi) * 4)
+        if matched_ji:
+            score -= min(18, len(matched_ji) * 9)
+        if bazi_conflicts:
+            score -= min(24, len(bazi_conflicts) * 14)
+            if level == "good":
+                level = "caution"
+        score = max(16, min(98, score))
+
+        if level == "good":
+            auspicious_count += 1
+        elif level == "bad":
+            caution_count += 1
+
+        lunar_info = alm.get("lunar") or {}
+        cal_items.append({
+            "date": g.isoformat(),
+            "short_md": f"{g.month}/{g.day}",
+            "weekday": WEEKDAY_CN[g.weekday()],
+            "lunar_day": str(lunar_info.get("label") or "")[-4:],
+            "lunar_label": str(lunar_info.get("label") or ""),
+            "day_ganzhi": str(lunar_info.get("day_ganzhi") or ""),
+            "zhixing": str(alm.get("zhixing") or ""),
+            "tianshen": str(tianshen.get("name") or ""),
+            "tianshen_luck": str(tianshen.get("luck") or ""),
+            "verdict": verdict,
+            "level": level,
+            "score": score,
+            "has_bazi_conflict": len(bazi_conflicts) > 0,
+            "matched_yi": matched_yi[:3],
+            "good_hours": [h.get("shichen", "") for h in good_hours[:3] if h.get("shichen")],
+            "reason": (
+                f"宜「{'/'.join(matched_yi[:2])}」· {alm.get('zhixing', '')}日 · {tianshen.get('name', '')}"
+                if matched_yi
+                else f"{alm.get('zhixing', '')}日 · {tianshen.get('name', '')}（{verdict}）"
+            ),
+        })
+
+    ranked = sorted(
+        cal_items,
+        key=lambda x: (not x["has_bazi_conflict"], x["level"] == "good", x["score"]),
+        reverse=True,
+    )
+    return {
+        "start_date": base.isoformat(),
+        "end_date": (base + timedelta(days=span - 1)).isoformat(),
+        "days": span,
+        "activity": activity,
+        "has_bazi_profile": bazi_chart is not None,
+        "auspicious_count": auspicious_count,
+        "caution_count": caution_count,
+        "top_days": ranked[:3],
+        "calendar": cal_items,
     }

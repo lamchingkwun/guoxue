@@ -1597,6 +1597,16 @@ onMounted(async () => {
   .rep-page {
     padding: 14px 14px 80px;
   }
+  .rep-quick-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .qb-field,
+  .qb-select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
   .hm-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

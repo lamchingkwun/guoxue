@@ -355,3 +355,189 @@ def calibrate_birth_hour(
         "candidates": candidates,
         "disclaimer": "时辰辅助校准依据紫微命宫主星性格侧写做启发式对照，仅供民俗文化参考，核实出生证明仍是最准确的方式。",
     }
+
+
+EVENT_CATEGORY_META: dict[str, dict[str, Any]] = {
+    "career": {
+        "label": "事业 / 升学突破",
+        "palace": "官禄宫",
+        "tengods": {"正官", "七杀", "正印", "食神"},
+        "stars": {"紫微", "太阳", "武曲", "天府", "天相", "廉贞"},
+    },
+    "wealth": {
+        "label": "财运 / 重要资源",
+        "palace": "财帛宫",
+        "tengods": {"正财", "偏财", "食神", "伤官"},
+        "stars": {"武曲", "天府", "太阴", "禄存", "贪狼"},
+    },
+    "relationship": {
+        "label": "情感 / 婚姻里程碑",
+        "palace": "夫妻宫",
+        "tengods": {"正财", "正官", "偏财", "食神"},
+        "stars": {"贪狼", "天同", "太阴", "太阳", "廉贞", "天相"},
+    },
+    "relocation": {
+        "label": "迁徙 / 跨城变动",
+        "palace": "迁移宫",
+        "tengods": {"偏印", "伤官", "七杀", "偏财"},
+        "stars": {"天机", "太阳", "七杀", "破军", "巨门"},
+    },
+    "challenge": {
+        "label": "压力 / 转型考验",
+        "palace": "疾厄宫",
+        "tengods": {"七杀", "伤官", "劫财", "偏印"},
+        "stars": {"七杀", "破军", "巨门", "廉贞", "天梁"},
+    },
+}
+
+_ZHI_CHONG_MAP = {
+    "子": "午", "午": "子", "丑": "未", "未": "丑",
+    "寅": "申", "申": "寅", "卯": "酉", "酉": "卯",
+    "辰": "戌", "戌": "辰", "巳": "亥", "亥": "巳",
+}
+_ZHI_LIUHE_MAP = {
+    "子": "丑", "丑": "子", "寅": "亥", "亥": "寅",
+    "卯": "戌", "戌": "卯", "辰": "酉", "酉": "辰",
+    "巳": "申", "申": "巳", "午": "未", "未": "午",
+}
+_BRANCHES_ORDER = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"]
+
+
+def calibrate_birth_hour_by_events(
+    *,
+    birth_date: str,
+    calendar: str = "solar",
+    is_leap_month: bool = False,
+    gender: str | None = None,
+    birth_place: str | None = None,
+    events: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Rank all 12 Shichen by aligning Time Pillar + Ziwei Domain Palaces against user-supplied life milestones."""
+    from lunar_python import Solar  # type: ignore[import-not-found]
+    from backend.tools.bazi_tool import calc_bazi, compute_ten_god
+
+    clean_events = [
+        ev for ev in (events or [])
+        if isinstance(ev, dict) and 1920 <= int(ev.get("year") or 0) <= 2100
+    ][:5]
+    if not clean_events:
+        raise ValueError("请至少提供 1 件过去的人生关键事件年份（如升学、转折、感情或迁徙）。")
+
+    # Pre-compute annual GanZhi for each milestone year
+    parsed_events: list[dict[str, Any]] = []
+    for ev in clean_events:
+        yr = int(ev["year"])
+        cat = str(ev.get("category") or "career")
+        if cat not in EVENT_CATEGORY_META:
+            cat = "career"
+        gz = Solar.fromYmd(yr, 6, 15).getLunar().getYearInGanZhi()
+        parsed_events.append({
+            "year": yr,
+            "category": cat,
+            "cat_label": EVENT_CATEGORY_META[cat]["label"],
+            "note": str(ev.get("note") or "").strip(),
+            "year_ganzhi": gz,
+            "year_gan": gz[0],
+            "year_zhi": gz[1],
+            "year_branch_idx": _BRANCHES_ORDER.index(gz[1]) if gz[1] in _BRANCHES_ORDER else 0,
+        })
+
+    ranked: list[dict[str, Any]] = []
+    for slot_idx, slot in enumerate(SHICHEN_SLOTS):
+        zw = calc_ziwei(
+            birth_date=birth_date,
+            calendar=calendar,
+            is_leap_month=is_leap_month,
+            birth_time=slot["sample_time"],
+            gender=gender,
+        )
+        bz = calc_bazi(
+            birth_date=birth_date,
+            calendar=calendar,
+            is_leap_month=is_leap_month,
+            birth_time=slot["sample_time"],
+            gender=gender,
+            birth_place=birth_place,
+        )
+        time_pillar = str((bz.get("bazi") or {}).get("time") or "")
+        day_pillar = str((bz.get("bazi") or {}).get("day") or "")
+        time_gan = time_pillar[0] if len(time_pillar) >= 2 else ""
+        time_zhi = time_pillar[1] if len(time_pillar) >= 2 else ""
+        day_gan = day_pillar[0] if len(day_pillar) >= 1 else ""
+
+        palaces_by_name = {p["palace_name"]: p for p in zw.get("palaces") or []}
+        palaces_by_branch = {p["branch"]: p for p in zw.get("palaces") or []}
+
+        total_score = 54.0
+        reasons: list[str] = []
+
+        for ev in parsed_events:
+            meta = EVENT_CATEGORY_META[ev["category"]]
+            ev_pts = 0.0
+            ev_hits: list[str] = []
+
+            # 1. Time Branch interaction with milestone annual branch (六合 / 相冲 / 伏吟)
+            if time_zhi and ev["year_zhi"] == time_zhi:
+                ev_pts += 9.5
+                ev_hits.append(f"流年{ev['year_ganzhi']}与时支「{time_zhi}」同气共振")
+            elif time_zhi and _ZHI_LIUHE_MAP.get(time_zhi) == ev["year_zhi"]:
+                ev_pts += 10.5
+                ev_hits.append(f"流年地支「{ev['year_zhi']}」与时支「{time_zhi}」六合引动")
+            elif time_zhi and _ZHI_CHONG_MAP.get(time_zhi) == ev["year_zhi"]:
+                bump = 11.5 if ev["category"] in ("relocation", "challenge", "career") else 7.5
+                ev_pts += bump
+                ev_hits.append(f"流年地支「{ev['year_zhi']}」与时支「{time_zhi}」相冲触发变动")
+
+            # 2. Time Gan Ten-God alignment with life-domain archetype
+            if day_gan and time_gan:
+                tg_time = compute_ten_god(day_gan, time_gan)
+                if tg_time in meta["tengods"]:
+                    ev_pts += 6.5
+                    ev_hits.append(f"时干透「{tg_time}」契合{meta['label']}象意")
+
+            # 3. Ziwei Annual Palace activation + Domain Palace star resonance
+            ann_palace = palaces_by_branch.get(ev["year_zhi"])
+            dom_palace = palaces_by_name.get(meta["palace"])
+            if ann_palace:
+                ann_name = ann_palace.get("palace_name", "")
+                if ann_name == meta["palace"]:
+                    ev_pts += 12.0
+                    ev_hits.append(f"{ev['year']}流年太岁直入紫微「{ann_name}」")
+                elif dom_palace and abs(ann_palace["branch_idx"] - dom_palace["branch_idx"]) in (4, 6, 8):
+                    ev_pts += 7.5
+                    ev_hits.append(f"{ev['year']}流年三方四正会照「{meta['palace']}」")
+
+            if dom_palace:
+                star_names = {s["name"] for s in (dom_palace.get("stars") or [])}
+                overlap = star_names & meta["stars"]
+                if overlap:
+                    ev_pts += min(7.0, 3.5 * len(overlap))
+                    ev_hits.append(f"紫微{meta['palace']}坐「{'/'.join(sorted(overlap)[:2])}」")
+
+            total_score += ev_pts / max(1, len(parsed_events)) * 1.35
+            summary_hit = "；".join(ev_hits[:2]) if ev_hits else f"流年{ev['year_ganzhi']}走平顺过渡宫位"
+            reasons.append(f"{ev['year']}（{ev['cat_label']}）：{summary_hit}")
+
+        final_score = int(round(max(46, min(97, total_score))))
+        ranked.append({
+            "shichen_index": slot_idx,
+            "shichen": slot["label"],
+            "range": slot["range"],
+            "sample_time": slot["sample_time"],
+            "time_pillar": time_pillar,
+            "bureau": zw["bureau"],
+            "ming_branch": zw["ming_branch"],
+            "ming_summary": zw["ming_summary"],
+            "shen_palace": zw["shen_palace_name"],
+            "confidence_score": final_score,
+            "match_reasons": reasons,
+        })
+
+    ranked.sort(key=lambda x: x["confidence_score"], reverse=True)
+    return {
+        "event_count": len(parsed_events),
+        "events": parsed_events,
+        "top_candidates": ranked[:3],
+        "all_candidates": ranked,
+        "disclaimer": "大事反推时辰基于时柱地支引动与紫微十二宫三方四正会照做启发式评分，适合协助缩小候选范围，最终仍建议结合出生证明核实。",
+    }

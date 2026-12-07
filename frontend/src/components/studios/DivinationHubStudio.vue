@@ -1,5 +1,5 @@
 <script setup>
-import { ref, nextTick, onBeforeUnmount } from 'vue';
+import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import gsap from 'gsap';
 import { useAgentStore } from '../../stores/agent.js';
@@ -11,6 +11,13 @@ import DecryptedText from '../vfx/DecryptedText.vue';
 import SpotlightCard from '../vfx/SpotlightCard.vue';
 import CelestialOrbWebGL from '../vfx/CelestialOrbWebGL.vue';
 import BambooLotShaker from '../vfx/BambooLotShaker.vue';
+import {
+  loadDivinationJournal,
+  appendDivinationEntry,
+  verifyDivinationEntry,
+  deleteDivinationEntry,
+  getSevenDayCallbackCandidate,
+} from '../../utils/divinationJournal.js';
 import { burstGoldDust, hapticTap } from '../../utils/vfx/celebrate.js';
 import { playBambooClick, playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
@@ -22,7 +29,30 @@ const hexTrioEl = ref(null);
 let shakeTween = null;
 let lastClickStep = -1;
 
-const activeTab = ref('tarot'); // 'tarot' | 'meihua' | 'oracle'
+const activeTab = ref('tarot'); // 'tarot' | 'meihua' | 'oracle' | 'journal'
+const journal = ref(loadDivinationJournal());
+const callbackInfo = computed(() => getSevenDayCallbackCandidate(journal.value));
+
+function onVerifyJournal(id, outcome) {
+  journal.value = verifyDivinationEntry(id, outcome);
+  playGuqinPluck(4);
+}
+
+function onDeleteJournal(id) {
+  journal.value = deleteDivinationEntry(id);
+}
+
+function onTarotDone(payload) {
+  const txt = String(payload?.text || '');
+  journal.value = appendDivinationEntry({
+    kind: 'tarot',
+    title: '塔罗三牌阵抽牌',
+    subtitle: '西洋塔罗',
+    question: txt.slice(0, 48),
+    summary: txt.slice(0, 96),
+  });
+  emit('tarot-complete', payload);
+}
 
 // Meihua Yishu state
 const mhMode = ref('time'); // 'time' | 'number' | 'text'
@@ -59,6 +89,15 @@ async function runMeihua() {
       text: mhMode.value === 'text' ? mhText.value : null,
       question: mhQuestion.value,
     });
+    if (mhResult.value?.ben_gua) {
+      journal.value = appendDivinationEntry({
+        kind: 'meihua',
+        title: `${mhResult.value.ben_gua.name} → ${mhResult.value.bian_gua?.name || ''}`,
+        subtitle: `梅花易数 · 第 ${mhResult.value.moving_yao} 爻动`,
+        question: mhQuestion.value,
+        summary: `${mhResult.value.ti_yong?.ben?.verdict || ''} → ${mhResult.value.ti_yong?.bian?.verdict || ''}`,
+      });
+    }
     playGuqinPluck(2);
     hapticTap(16);
     if (motionLevel.value !== 'minimal') {
@@ -148,6 +187,15 @@ async function revealOracle() {
     question: oracleQuestion.value,
     ...(prevNo ? { exclude_no: prevNo } : {}),
   });
+  if (oracleCard.value) {
+    journal.value = appendDivinationEntry({
+      kind: 'oracle',
+      title: `第 ${oracleCard.value.card_no} 签 · ${oracleCard.value.theme}`,
+      subtitle: oracleCard.value.source || '国学百签',
+      question: oracleQuestion.value,
+      summary: oracleCard.value.quote || oracleCard.value.hint || '',
+    });
+  }
   holdProgress.value = 0;
   playBronzeBell();
   hapticTap([14, 40, 22]);
@@ -213,17 +261,72 @@ const HOLD_CIRC = 2 * Math.PI * 58;
           <button type="button" :class="{ active: activeTab === 'oracle' }" @click="activeTab = 'oracle'">
             典籍答案之书
           </button>
+          <button type="button" :class="{ active: activeTab === 'journal' }" @click="activeTab = 'journal'">
+            占卜档案 ({{ journal.length }})
+          </button>
         </div>
       </header>
+
+      <!-- 7-Day / Past-Day Divination Verification Callback Capsule -->
+      <section v-if="callbackInfo" class="div-callback-banner">
+        <div class="dcb-text">
+          <span class="dcb-badge">{{ callbackInfo.isSevenDay ? '7日应验回访' : '过往起卦回看' }}</span>
+          <span>
+            {{ callbackInfo.entry.dateStr }} 你曾求得「<strong>{{ callbackInfo.entry.title }}</strong>」<template v-if="callbackInfo.entry.question">（所问：{{ callbackInfo.entry.question }}）</template>，如今实际情况如何？
+          </span>
+        </div>
+        <div class="dcb-btns">
+          <button type="button" class="dcb-btn" @click="onVerifyJournal(callbackInfo.entry.id, '高度应验')">高度应验</button>
+          <button type="button" class="dcb-btn" @click="onVerifyJournal(callbackInfo.entry.id, '部分吻合')">部分吻合</button>
+          <button type="button" class="dcb-btn" @click="onVerifyJournal(callbackInfo.entry.id, '另有转机')">另有转机</button>
+        </div>
+      </section>
 
       <!-- TAB 1: Tarot Draw Stage -->
       <div v-if="activeTab === 'tarot'" class="tarot-embed">
         <TarotDrawStage
           :has-chart="Boolean(store.sessionSummary?.has_profile)"
-          @complete="(payload) => emit('tarot-complete', payload)"
+          @complete="onTarotDone"
           @cancel="activeTab = 'meihua'"
         />
       </div>
+
+      <!-- TAB 4: Persistent Divination History & Verification Journal -->
+      <section v-else-if="activeTab === 'journal'" class="panel-card div-journal-panel">
+        <div class="dj-head">
+          <h3>历次起卦与应验档案</h3>
+          <span>所有塔罗、梅花易数与国学百签自动留档，7 日后回访复盘现实应验</span>
+        </div>
+        <div v-if="!journal.length" class="dj-empty">
+          暂无占卜档案。完成任意一次塔罗抽牌、梅花起卦或摇签后将自动收录于此。
+        </div>
+        <div v-else class="dj-list">
+          <article v-for="entry in journal" :key="entry.id" class="dj-row">
+            <div class="dj-top">
+              <div class="dj-title-wrap">
+                <span class="dj-kind">{{ entry.kind === 'tarot' ? '塔罗' : entry.kind === 'meihua' ? '梅花' : '百签' }}</span>
+                <strong>{{ entry.title }}</strong>
+                <span v-if="entry.subtitle" class="dj-sub">{{ entry.subtitle }}</span>
+              </div>
+              <div class="dj-meta">
+                <span>{{ entry.dateStr }}</span>
+                <button type="button" class="dj-del" title="删除记录" @click="onDeleteJournal(entry.id)">×</button>
+              </div>
+            </div>
+            <p v-if="entry.question" class="dj-q">所问：{{ entry.question }}</p>
+            <p v-if="entry.summary" class="dj-sum">{{ entry.summary }}</p>
+            <div class="dj-verify-row">
+              <span v-if="entry.verifiedOutcome" class="dj-verified">已复盘：{{ entry.verifiedOutcome }} ✓</span>
+              <template v-else>
+                <span class="dj-vlbl">记录应验：</span>
+                <button type="button" class="dcb-btn" @click="onVerifyJournal(entry.id, '高度应验')">高度应验</button>
+                <button type="button" class="dcb-btn" @click="onVerifyJournal(entry.id, '部分吻合')">部分吻合</button>
+                <button type="button" class="dcb-btn" @click="onVerifyJournal(entry.id, '另有转机')">另有转机</button>
+              </template>
+            </div>
+          </article>
+        </div>
+      </section>
 
       <!-- TAB 2: Meihua Yishu Custom Cast -->
       <div v-else-if="activeTab === 'meihua'" class="meihua-stage">
@@ -963,7 +1066,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
   }
   .hub-tabs {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
   }
   .hub-tabs button {
@@ -993,5 +1096,171 @@ const HOLD_CIRC = 2 * Math.PI * 58;
   .field.span-full {
     grid-column: span 1;
   }
+}
+
+/* Divination Journal & 7-Day Verification Loop */
+.div-callback-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 15px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(27, 99, 92, 0.14), rgba(207, 169, 98, 0.14));
+  border: 1px solid rgba(207, 169, 98, 0.44);
+}
+
+.dcb-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-700);
+}
+
+.dcb-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--jade-900);
+  color: #f3e0ae;
+}
+
+.dcb-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dcb-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--jade-900);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dcb-btn:hover {
+  border-color: var(--gold-500);
+  background: var(--jade-100);
+}
+
+.div-journal-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dj-head h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  color: var(--jade-950);
+}
+
+.dj-head span {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.dj-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-500);
+}
+
+.dj-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dj-row {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dj-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dj-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.dj-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--jade-100);
+  color: var(--jade-900);
+}
+
+.dj-sub {
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+.dj-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+.dj-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.dj-q,
+.dj-sum {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-700);
+  line-height: 1.55;
+}
+
+.dj-verify-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.dj-vlbl {
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+.dj-verified {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--jade-700);
 }
 </style>

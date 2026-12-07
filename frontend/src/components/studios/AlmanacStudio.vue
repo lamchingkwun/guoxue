@@ -21,9 +21,37 @@ const useSessionBazi = ref(true);
 const wantCastMeihua = ref(false);
 
 const loading = ref(false);
+const scanning = ref(false);
+const showScanner = ref(false);
+const scanResult = ref(null);
 const errorText = ref('');
 const result = ref(null);
 const pendingReminder = ref(null);
+
+async function runScan30Days() {
+  scanning.value = true;
+  showScanner.value = true;
+  errorText.value = '';
+  try {
+    scanResult.value = await store.scanAlmanacDirect({
+      start_date: targetDate.value,
+      days: 30,
+      activity: activity.value,
+      use_session_bazi: useSessionBazi.value && Boolean(sessionSummary.value?.has_profile),
+    });
+    playGuqinPluck(3);
+  } catch (err) {
+    errorText.value = err.message || '30 天吉日扫描失败。';
+  } finally {
+    scanning.value = false;
+  }
+}
+
+function selectScannedDay(dayIso) {
+  targetDate.value = dayIso;
+  playBambooClick(2);
+  runQuery();
+}
 
 const ACTIVITIES = ['签约', '搬家', '开业', '出行', '领证', '入职', '装修', '交易', '祈福'];
 
@@ -182,13 +210,79 @@ function askAiAlmanac() {
           type="button"
           class="act-chip"
           :class="{ active: activity === act }"
-          @click="activity = act; runQuery()"
+          @click="activity = act; runQuery(); if (showScanner) runScan30Days()"
         >
           {{ act }}
+        </button>
+        <button
+          type="button"
+          class="scan-trigger-btn"
+          :class="{ active: showScanner }"
+          :disabled="scanning"
+          @click="showScanner && scanResult ? (showScanner = false) : runScan30Days()"
+        >
+          <span>{{ scanning ? '扫描 30 天吉日中…' : showScanner ? '收起 30 天吉日历 ▴' : '✦ 扫描未来 30 天本命吉日' }}</span>
         </button>
       </div>
       <div v-if="errorText" class="err-banner">{{ errorText }}</div>
     </form>
+
+    <!-- 30-Day Auspicious Calendar Heatmap Scanner -->
+    <section v-if="showScanner" class="panel-card scan-panel">
+      <div class="scan-head">
+        <div>
+          <h3>未来 30 天「{{ activity }}」吉日热力日历</h3>
+          <p v-if="scanResult">
+            {{ scanResult.start_date }} 至 {{ scanResult.end_date }} · 优选吉日 <strong>{{ scanResult.auspicious_count }}</strong> 天 ·
+            {{ scanResult.has_bazi_profile ? '已自动核验个人本命冲煞' : '通用黄历模式（排盘后自动排冲）' }}
+          </p>
+        </div>
+        <button type="button" class="btn-outline sm" :disabled="scanning" @click="runScan30Days">
+          {{ scanning ? '刷新中…' : '重新扫描' }}
+        </button>
+      </div>
+
+      <div v-if="scanResult?.top_days?.length" class="scan-top-strip">
+        <button
+          v-for="(td, idx) in scanResult.top_days"
+          :key="td.date"
+          type="button"
+          class="scan-top-card"
+          :class="{ active: targetDate === td.date }"
+          @click="selectScannedDay(td.date)"
+        >
+          <span class="stc-rank">优选 #{{ idx + 1 }}</span>
+          <div class="stc-main">
+            <strong>{{ td.date }} {{ td.weekday }}</strong>
+            <span>{{ td.reason }}</span>
+          </div>
+          <span class="stc-score">{{ td.score }}分</span>
+        </button>
+      </div>
+
+      <div v-if="scanResult?.calendar?.length" class="scan-grid">
+        <button
+          v-for="day in scanResult.calendar"
+          :key="day.date"
+          type="button"
+          class="scan-tile"
+          :class="[day.level, { selected: targetDate === day.date, conflict: day.has_bazi_conflict }]"
+          :title="`${day.date} ${day.lunar_label} · ${day.verdict} (${day.score}分)`"
+          @click="selectScannedDay(day.date)"
+        >
+          <div class="st-top">
+            <span class="st-md">{{ day.short_md }}</span>
+            <span class="st-wk">{{ day.weekday.replace('周', '') }}</span>
+          </div>
+          <strong class="st-gz">{{ day.zhixing }}日</strong>
+          <div class="st-foot">
+            <span class="st-sc">{{ day.score }}</span>
+            <span v-if="day.has_bazi_conflict" class="st-chong">冲</span>
+            <span v-else class="st-lv">{{ day.level === 'good' ? '吉' : day.level === 'bad' ? '慎' : '平' }}</span>
+          </div>
+        </button>
+      </div>
+    </section>
 
     <div v-if="result" class="result-stack">
       <!-- Summary Hero Tear-Calendar Card -->
@@ -905,6 +999,203 @@ function askAiAlmanac() {
   .yiji-grid,
   .meihua-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 30-Day Auspicious Calendar Scanner */
+.scan-trigger-btn {
+  margin-left: auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(207, 169, 98, 0.52);
+  background: linear-gradient(135deg, rgba(27, 99, 92, 0.14), rgba(207, 169, 98, 0.16));
+  color: var(--jade-950);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.scan-trigger-btn:hover,
+.scan-trigger-btn.active {
+  border-color: var(--gold-500);
+  box-shadow: 0 3px 12px rgba(207, 169, 98, 0.22);
+}
+
+.scan-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.scan-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.scan-head h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  color: var(--jade-950);
+}
+
+.scan-head p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.scan-top-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.scan-top-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(207, 169, 98, 0.42);
+  background: linear-gradient(135deg, rgba(27, 99, 92, 0.1), rgba(207, 169, 98, 0.08));
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink-900);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.scan-top-card:hover,
+.scan-top-card.active {
+  transform: translateY(-1px);
+  border-color: var(--gold-500);
+}
+
+.stc-rank {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--jade-900);
+  color: #f3e0ae;
+  flex-shrink: 0;
+}
+
+.stc-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stc-main strong {
+  font-size: 13px;
+  color: var(--jade-950);
+}
+
+.stc-main span {
+  font-size: 11px;
+  color: var(--ink-500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stc-score {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-500);
+  flex-shrink: 0;
+}
+
+.scan-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.scan-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.scan-tile.good {
+  background: rgba(27, 99, 92, 0.12);
+  border-color: rgba(59, 176, 164, 0.36);
+}
+
+.scan-tile.bad {
+  background: rgba(196, 81, 63, 0.09);
+  border-color: rgba(196, 81, 63, 0.28);
+}
+
+.scan-tile.selected {
+  border-color: var(--gold-500);
+  box-shadow: 0 0 0 2px rgba(207, 169, 98, 0.28);
+}
+
+.scan-tile:hover {
+  transform: translateY(-1px);
+}
+
+.st-top,
+.st-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+
+.st-gz {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  color: var(--ink-900);
+}
+
+.st-sc {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.st-lv {
+  font-weight: 700;
+  color: var(--jade-700);
+}
+
+.scan-tile.bad .st-lv,
+.st-chong {
+  font-weight: 700;
+  color: var(--cinnabar-600);
+}
+
+@media (max-width: 900px) {
+  .scan-top-strip {
+    grid-template-columns: 1fr;
+  }
+  .scan-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .scan-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 </style>

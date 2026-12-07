@@ -8,12 +8,27 @@ import CityPicker from '../common/CityPicker.vue';
 import SpotlightCard from '../vfx/SpotlightCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
 import ConstellationGallery from '../vfx/ConstellationGallery.vue';
+import {
+  loadDivinationJournal,
+  verifyDivinationEntry,
+  deleteDivinationEntry,
+} from '../../utils/divinationJournal.js';
 
 const emit = defineEmits(['open-report', 'open-daily']);
 const store = useAgentStore();
 const { appProfiles, savedReports, bookmarks, mockDb, moods, conversations, motionLevel } = storeToRefs(store);
 
-const activeTab = ref('profiles'); // 'profiles' | 'reports' | 'bookmarks' | 'records' | 'backup'
+const activeTab = ref('profiles'); // 'profiles' | 'constellation' | 'journal' | 'reports' | 'bookmarks' | 'records' | 'backup'
+const divJournal = ref(loadDivinationJournal());
+
+function onVerifyDiv(id, outcome) {
+  divJournal.value = verifyDivinationEntry(id, outcome);
+  showTip(`已记录占卜应验：「${outcome}」`);
+}
+
+function onDeleteDiv(id) {
+  divJournal.value = deleteDivinationEntry(id);
+}
 const recordSubTab = ref('profiles'); // 'profiles' | 'divination_records' | 'almanac_reminders'
 const showEditor = ref(false);
 const saving = ref(false);
@@ -162,6 +177,7 @@ async function onActivateMockProfile(id) {
 }
 
 onMounted(() => {
+  divJournal.value = loadDivinationJournal();
   store.refreshAppData();
   store.refreshMockDb();
 });
@@ -207,6 +223,9 @@ onMounted(() => {
         <button type="button" :class="{ active: activeTab === 'constellation' }" @click="activeTab = 'constellation'">
           ✦ 星轨与觉察馆
         </button>
+        <button type="button" :class="{ active: activeTab === 'journal' }" @click="activeTab = 'journal'">
+          占卜应验录 ({{ divJournal.length }})
+        </button>
         <button type="button" :class="{ active: activeTab === 'reports' }" @click="activeTab = 'reports'">
           全景报告库 ({{ savedReports.length }})
         </button>
@@ -223,6 +242,39 @@ onMounted(() => {
 
       <!-- TAB 1B: 28-Mansion Constellation Gallery & 30-Day Mood Heatmap -->
       <ConstellationGallery v-if="activeTab === 'constellation'" :moods="moods" />
+
+      <!-- TAB 1C: Persistent Divination History & 7-Day Verification Log -->
+      <section v-else-if="activeTab === 'journal'" class="pc-journal-box">
+        <div v-if="!divJournal.length" class="empty-box">
+          <p>暂无占卜归档。前往「灵感占卜」完成塔罗抽牌、国学百签或梅花易数起卦后，系统将自动收录并支持 7 日应验复盘。</p>
+        </div>
+        <div v-else class="pcj-list">
+          <article v-for="item in divJournal" :key="item.id" class="pcj-card">
+            <div class="pcj-top">
+              <div class="pcj-title">
+                <span class="rel-chip">{{ item.kind === 'tarot' ? '塔罗' : item.kind === 'meihua' ? '梅花' : '百签' }}</span>
+                <strong>{{ item.title }}</strong>
+                <span v-if="item.subtitle" class="pcj-sub">{{ item.subtitle }}</span>
+              </div>
+              <div class="pcj-meta">
+                <span>{{ item.dateStr }}</span>
+                <button type="button" class="link-btn danger" @click="onDeleteDiv(item.id)">删除</button>
+              </div>
+            </div>
+            <p v-if="item.question" class="pcj-txt">所问：{{ item.question }}</p>
+            <p v-if="item.summary" class="pcj-txt muted">{{ item.summary }}</p>
+            <div class="pcj-verify">
+              <span v-if="item.verifiedOutcome" class="pri-chip">已复盘：{{ item.verifiedOutcome }} ✓</span>
+              <template v-else>
+                <span class="pcj-sub">记录现实应验：</span>
+                <button type="button" class="pcj-vbtn" @click="onVerifyDiv(item.id, '高度应验')">高度应验</button>
+                <button type="button" class="pcj-vbtn" @click="onVerifyDiv(item.id, '部分吻合')">部分吻合</button>
+                <button type="button" class="pcj-vbtn" @click="onVerifyDiv(item.id, '另有转机')">另有转机</button>
+              </template>
+            </div>
+          </article>
+        </div>
+      </section>
 
       <!-- TAB 1: Persistent Multi-Profiles -->
       <div v-else-if="activeTab === 'profiles'" class="prof-grid">
@@ -953,5 +1005,84 @@ onMounted(() => {
   .footprint-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.pcj-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pcj-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pcj-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pcj-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pcj-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.pcj-sub {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.pcj-txt {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-800);
+  line-height: 1.55;
+}
+
+.pcj-txt.muted {
+  color: var(--ink-600);
+}
+
+.pcj-verify {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.pcj-vbtn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--jade-900);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pcj-vbtn:hover {
+  border-color: var(--gold-500);
+  background: var(--jade-100);
 }
 </style>

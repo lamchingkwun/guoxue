@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
+import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { Motion, LayoutGroup } from 'motion-v';
 import { useAgentStore } from './stores/agent.js';
@@ -7,17 +7,6 @@ import { renderMarkdown } from './composables/useMarkdown.js';
 import { charColor } from './utils/wuxing.js';
 import { getApiBase, setApiBase, isStaticPagesWithoutBackend } from './utils/api.js';
 import DailyFateStudio from './components/studios/DailyFateStudio.vue';
-import NatalCompareStudio from './components/studios/NatalCompareStudio.vue';
-import FortuneStudio from './components/studios/FortuneStudio.vue';
-import SynastryStudio from './components/studios/SynastryStudio.vue';
-import AlmanacStudio from './components/studios/AlmanacStudio.vue';
-import DivinationHubStudio from './components/studios/DivinationHubStudio.vue';
-import ReportStudio from './components/studios/ReportStudio.vue';
-import ProfileCenterStudio from './components/studios/ProfileCenterStudio.vue';
-import KnowledgeStudio from './components/studios/KnowledgeStudio.vue';
-import OnboardingWizard from './components/modals/OnboardingWizard.vue';
-import SiteGuideModal from './components/modals/SiteGuideModal.vue';
-import CommandPaletteModal from './components/modals/CommandPaletteModal.vue';
 import SpotlightCard from './components/vfx/SpotlightCard.vue';
 import BorderBeam from './components/vfx/BorderBeam.vue';
 import FluidToggle from './components/vfx/FluidToggle.vue';
@@ -26,8 +15,21 @@ import GlobalClickSpark from './components/vfx/GlobalClickSpark.vue';
 import CelestialOrbWebGL from './components/vfx/CelestialOrbWebGL.vue';
 import { startSiteSpotlightTour } from './utils/vfx/siteTour.js';
 import { AI_EMOTION_SHUTTERS } from './utils/psychology.js';
-import AdminDashboardStudio from './components/admin/AdminDashboardStudio.vue';
 import ChatRichCard from './components/chat/ChatRichCard.vue';
+
+// Route-level async code-splitting: keep default DailyFateStudio eager, lazy-load other studios & modals
+const NatalCompareStudio = defineAsyncComponent(() => import('./components/studios/NatalCompareStudio.vue'));
+const FortuneStudio = defineAsyncComponent(() => import('./components/studios/FortuneStudio.vue'));
+const SynastryStudio = defineAsyncComponent(() => import('./components/studios/SynastryStudio.vue'));
+const AlmanacStudio = defineAsyncComponent(() => import('./components/studios/AlmanacStudio.vue'));
+const DivinationHubStudio = defineAsyncComponent(() => import('./components/studios/DivinationHubStudio.vue'));
+const ReportStudio = defineAsyncComponent(() => import('./components/studios/ReportStudio.vue'));
+const ProfileCenterStudio = defineAsyncComponent(() => import('./components/studios/ProfileCenterStudio.vue'));
+const KnowledgeStudio = defineAsyncComponent(() => import('./components/studios/KnowledgeStudio.vue'));
+const AdminDashboardStudio = defineAsyncComponent(() => import('./components/admin/AdminDashboardStudio.vue'));
+const OnboardingWizard = defineAsyncComponent(() => import('./components/modals/OnboardingWizard.vue'));
+const SiteGuideModal = defineAsyncComponent(() => import('./components/modals/SiteGuideModal.vue'));
+const CommandPaletteModal = defineAsyncComponent(() => import('./components/modals/CommandPaletteModal.vue'));
 
 const store = useAgentStore();
 const {
@@ -55,6 +57,7 @@ const {
   mockDb,
   providers,
   activeProviderId,
+  backendWarming,
   inspectedCitation,
   activeDbDrawer,
   showSettingsModal,
@@ -99,6 +102,105 @@ const copiedId = ref(null);
 const mobileDrawerOpen = ref(false);
 const showCmdPalette = ref(false);
 const reportPendingTarget = ref(null);
+
+// Desktop Citation Hover Preview Popover State
+const hoverCite = ref(null); // { chunkId, book, chapter, text, x, y, loading }
+let hoverHideTimer = null;
+
+// Chat @Profile Quick Mention Picker State
+const mentionOpen = ref(false);
+const mentionQuery = ref('');
+const mentionActiveIdx = ref(0);
+const attachedMentions = ref([]); // [{ id, name, birth_date, birth_time, gender, birth_place, bazi_summary, source }]
+
+const allMentionableProfiles = computed(() => {
+  const list = [];
+  for (const ap of appProfiles.value || []) {
+    list.push({
+      id: `app-${ap.id}`,
+      rawId: ap.id,
+      source: 'app',
+      name: ap.name,
+      tag: ap.relation_tag || '档案',
+      birth_date: ap.birth_date || '',
+      birth_time: ap.birth_time || '时辰未知',
+      gender: ap.gender === 'female' ? '女' : '男',
+      birth_place: ap.birth_place || '',
+      bazi_summary: ap.bazi_summary || '',
+    });
+  }
+  for (const mp of mockDb.value?.profiles || []) {
+    if (list.some((x) => x.name === mp.label)) continue;
+    list.push({
+      id: `mock-${mp.id}`,
+      rawId: mp.id,
+      source: 'mock',
+      name: mp.label,
+      tag: '会话档案',
+      birth_date: mp.birth_date || '',
+      birth_time: mp.birth_time || '时辰未知',
+      gender: mp.gender || '',
+      birth_place: mp.birth_place || '',
+      bazi_summary: mp.bazi_summary || '',
+    });
+  }
+  return list;
+});
+
+const filteredMentionProfiles = computed(() => {
+  const kw = mentionQuery.value.trim().toLowerCase();
+  if (!kw) return allMentionableProfiles.value;
+  return allMentionableProfiles.value.filter((p) =>
+    `${p.name} ${p.tag} ${p.birth_place} ${p.birth_date}`.toLowerCase().includes(kw),
+  );
+});
+
+function onComposerInput() {
+  const el = composerInputEl.value;
+  const cursorPos = el?.selectionStart ?? draftInput.value.length;
+  const before = draftInput.value.slice(0, cursorPos);
+  const m = before.match(/@([^\s@]{0,18})$/);
+  if (m && allMentionableProfiles.value.length > 0) {
+    mentionQuery.value = m[1] || '';
+    mentionActiveIdx.value = 0;
+    mentionOpen.value = true;
+  } else {
+    mentionOpen.value = false;
+  }
+}
+
+function openMentionButton() {
+  if (!allMentionableProfiles.value.length) {
+    activeView.value = 'natal';
+    return;
+  }
+  mentionQuery.value = '';
+  mentionActiveIdx.value = 0;
+  mentionOpen.value = !mentionOpen.value;
+  nextTick(() => composerInputEl.value?.focus());
+}
+
+function selectMentionProfile(prof) {
+  if (!prof) return;
+  if (!attachedMentions.value.some((x) => x.id === prof.id)) {
+    attachedMentions.value.push(prof);
+  }
+  const el = composerInputEl.value;
+  const cursorPos = el?.selectionStart ?? draftInput.value.length;
+  const before = draftInput.value.slice(0, cursorPos);
+  const after = draftInput.value.slice(cursorPos);
+  if (/@[^\s@]{0,18}$/.test(before)) {
+    draftInput.value = `${before.replace(/@[^\s@]{0,18}$/, `@${prof.name} `)}${after}`;
+  } else {
+    draftInput.value = `${draftInput.value}${draftInput.value && !draftInput.value.endsWith(' ') ? ' ' : ''}@${prof.name} `;
+  }
+  mentionOpen.value = false;
+  nextTick(() => composerInputEl.value?.focus());
+}
+
+function removeAttachedMention(id) {
+  attachedMentions.value = attachedMentions.value.filter((x) => x.id !== id);
+}
 const apiBaseInput = ref(getApiBase());
 const needsBackendBanner = ref(isStaticPagesWithoutBackend());
 const showAdvancedConn = ref(isStaticPagesWithoutBackend());
@@ -429,12 +531,51 @@ async function onActivateProfileFromDrawer(profileId) {
 async function onSend() {
   const txt = draftInput.value.trim();
   if (!txt || busy.value) return;
+  let finalText = txt;
+  if (attachedMentions.value.length > 0) {
+    const first = attachedMentions.value[0];
+    if (first.source === 'app' && first.rawId) {
+      await store.activateAppProfile(first.rawId).catch(() => {});
+    }
+    const metaLines = attachedMentions.value
+      .map(
+        (p) =>
+          `@${p.name}（${p.birth_date} ${p.birth_time}，${p.gender}${p.birth_place ? `，${p.birth_place}` : ''}${p.bazi_summary ? `，四柱 ${p.bazi_summary}` : ''}）`,
+      )
+      .join('；');
+    finalText = `【引用命盘档案：${metaLines}】\n${txt}`;
+    attachedMentions.value = [];
+  }
+  mentionOpen.value = false;
   draftInput.value = '';
   activeView.value = 'chat';
-  await store.sendMessage(txt);
+  await store.sendMessage(finalText);
 }
 
 function onKeydown(e) {
+  if (mentionOpen.value && filteredMentionProfiles.value.length > 0) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      mentionActiveIdx.value = (mentionActiveIdx.value + 1) % filteredMentionProfiles.value.length;
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      mentionActiveIdx.value =
+        (mentionActiveIdx.value - 1 + filteredMentionProfiles.value.length) % filteredMentionProfiles.value.length;
+      return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      selectMentionProfile(filteredMentionProfiles.value[mentionActiveIdx.value]);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      mentionOpen.value = false;
+      return;
+    }
+  }
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     onSend();
@@ -560,6 +701,7 @@ function onProseClick(e) {
   const btn = e.target?.closest?.('.inline-cite-btn');
   if (btn) {
     const cid = btn.getAttribute('data-chunk-id');
+    hoverCite.value = null;
     if (cid) store.inspectCitation(cid);
     return;
   }
@@ -574,6 +716,75 @@ function onProseClick(e) {
       }
     }
   }
+}
+
+function clearCiteHideTimer() {
+  if (hoverHideTimer) {
+    clearTimeout(hoverHideTimer);
+    hoverHideTimer = null;
+  }
+}
+
+function scheduleHideCitePopover() {
+  clearCiteHideTimer();
+  hoverHideTimer = setTimeout(() => {
+    hoverCite.value = null;
+  }, 220);
+}
+
+async function showCitePreviewAt(chunkId, anchorEl, seedMeta = null) {
+  if (!chunkId || !anchorEl || typeof window === 'undefined' || window.innerWidth < 768) return;
+  clearCiteHideTimer();
+  const rect = anchorEl.getBoundingClientRect();
+  const popW = 320;
+  const x = Math.max(14, Math.min(window.innerWidth - popW - 14, rect.left + rect.width / 2 - popW / 2));
+  const preferAbove = rect.top > 210;
+  const y = preferAbove ? rect.top - 10 : rect.bottom + 10;
+
+  const cleanCiteText = (raw) =>
+    String(raw || '')
+      .replace(/[*#`>_~]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 140);
+
+  hoverCite.value = {
+    chunkId,
+    book: seedMeta?.book || '典籍引文',
+    chapter: seedMeta?.chapter || '',
+    text: cleanCiteText(seedMeta?.excerpt || seedMeta?.text || ''),
+    x,
+    y,
+    above: preferAbove,
+    loading: !(seedMeta?.excerpt || seedMeta?.text),
+  };
+
+  const full = await store.fetchCitationSnippet(chunkId);
+  if (full && hoverCite.value?.chunkId === chunkId) {
+    hoverCite.value = {
+      ...hoverCite.value,
+      book: full.book || hoverCite.value.book,
+      chapter: full.chapter || hoverCite.value.chapter,
+      text: cleanCiteText(full.text || full.content || full.excerpt || ''),
+      loading: false,
+    };
+  } else if (hoverCite.value?.chunkId === chunkId) {
+    hoverCite.value = { ...hoverCite.value, loading: false };
+  }
+}
+
+function onProseMouseOver(e, msg) {
+  const btn = e.target?.closest?.('.inline-cite-btn');
+  if (!btn) return;
+  const cid = btn.getAttribute('data-chunk-id');
+  if (!cid) return;
+  const seed = (msg?.citations || []).find((c) => c.chunk_id === cid) || null;
+  showCitePreviewAt(cid, btn, seed);
+}
+
+function onProseMouseOut(e) {
+  const btn = e.target?.closest?.('.inline-cite-btn');
+  if (btn) scheduleHideCitePopover();
 }
 
 function onDrawerLinkClick(e) {
@@ -798,6 +1009,10 @@ function onDrawerLinkClick(e) {
           </button>
         </div>
         <div class="topbar-right" data-tour="topbar-controls">
+          <span v-if="backendWarming" class="warming-pill" role="status">
+            <span class="wp-dot" />
+            <span>星象引擎唤醒中… 首次约 15 秒</span>
+          </span>
           <span class="notice-pill">民俗文化学习与自我反思 · 非科学预测</span>
           <button
             type="button"
@@ -1154,11 +1369,22 @@ function onDrawerLinkClick(e) {
                         </div>
                       </div>
 
-                      <!-- Generative UI Inline Rich Cards (Bazi / Huangli / Tarot) -->
-                      <ChatRichCard v-if="msg.richCards?.length" :cards="msg.richCards" />
+                      <!-- Generative UI Inline Rich Cards (Bazi / Huangli / Tarot / Fortune / Synastry / Meihua) -->
+                      <ChatRichCard
+                        v-if="msg.richCards?.length"
+                        :cards="msg.richCards"
+                        @jump-studio="(v) => (v === 'report' ? openReportWithTarget() : onStudioNavClick(v))"
+                      />
 
                       <!-- Streaming / Rendered Markdown Content -->
-                      <div v-if="msg.text" class="answer-prose" :class="{ 'is-streaming': msg.streaming }" @click="onProseClick">
+                      <div
+                        v-if="msg.text"
+                        class="answer-prose"
+                        :class="{ 'is-streaming': msg.streaming }"
+                        @click="onProseClick"
+                        @mouseover="onProseMouseOver($event, msg)"
+                        @mouseout="onProseMouseOut"
+                      >
                         <div class="md-body" v-html="renderMarkdown(msg.text, msg.citations)" />
                         <span v-if="msg.streaming" class="stream-cursor" aria-hidden="true" />
                       </div>
@@ -1174,7 +1400,9 @@ function onDrawerLinkClick(e) {
                           v-for="c in uniqueSources(msg.citations)"
                           :key="c.chunk_id"
                           class="source-chip"
-                          @click="store.inspectCitation(c.chunk_id)"
+                          @mouseenter="showCitePreviewAt(c.chunk_id, $event.currentTarget, c)"
+                          @mouseleave="scheduleHideCitePopover"
+                          @click="hoverCite = null; store.inspectCitation(c.chunk_id)"
                         >
                           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8">
                             <path d="M5 4.5h11a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 0 5 22V4.5z" />
@@ -1285,16 +1513,54 @@ function onDrawerLinkClick(e) {
             <!-- Floating Bottom Composer -->
             <div class="composer-area">
               <div class="composer-shell">
+                <!-- @Profile Mention Popover -->
+                <div v-if="mentionOpen && filteredMentionProfiles.length" class="mention-popover" role="listbox">
+                  <div class="mp-head">选择要挂载对比的命盘档案（支持多选）</div>
+                  <button
+                    v-for="(prof, pIdx) in filteredMentionProfiles"
+                    :key="prof.id"
+                    type="button"
+                    class="mp-item"
+                    :class="{ active: pIdx === mentionActiveIdx }"
+                    @mousedown.prevent="selectMentionProfile(prof)"
+                  >
+                    <div class="mp-main">
+                      <strong>@{{ prof.name }}</strong>
+                      <span class="mp-tag">{{ prof.tag }}</span>
+                    </div>
+                    <span class="mp-sub">{{ prof.birth_date }} {{ prof.birth_place }} {{ prof.bazi_summary }}</span>
+                  </button>
+                </div>
+
+                <!-- Attached Mention Chips -->
+                <div v-if="attachedMentions.length" class="attached-mentions-bar">
+                  <span v-for="am in attachedMentions" :key="am.id" class="am-chip">
+                    <strong>@{{ am.name }}</strong>
+                    <span>{{ am.birth_date }}</span>
+                    <button type="button" class="am-del" @click="removeAttachedMention(am.id)">×</button>
+                  </span>
+                </div>
+
                 <textarea
                   ref="composerInputEl"
                   v-model="draftInput"
                   rows="2"
-                  placeholder="输入生辰排盘、运势推演或黄历择日问题，Enter 发送，Shift + Enter 换行…"
+                  placeholder="输入生辰排盘、运势推演或黄历择日问题，输入 @ 可快捷引用档案，Enter 发送…"
                   :disabled="busy"
+                  @input="onComposerInput"
                   @keydown="onKeydown"
                 />
                 <div class="composer-actions">
                   <div class="composer-left-tools">
+                    <button
+                      class="tarot-shortcut"
+                      type="button"
+                      title="引用已存命盘档案（也可直接输入 @）"
+                      :disabled="busy"
+                      @click="openMentionButton"
+                    >
+                      <span>@档案</span>
+                    </button>
                     <button
                       class="tarot-shortcut"
                       type="button"
@@ -1748,6 +2014,33 @@ function onDrawerLinkClick(e) {
       @close="showCmdPalette = false"
       @start-tour="launchSpotlightTour"
     />
+
+    <!-- Desktop Hover Citation Preview Popover -->
+    <Teleport to="body">
+      <div
+        v-if="hoverCite"
+        class="cite-hover-popover"
+        :class="{ above: hoverCite.above }"
+        :style="{ left: `${hoverCite.x}px`, top: `${hoverCite.y}px` }"
+        @mouseenter="clearCiteHideTimer"
+        @mouseleave="scheduleHideCitePopover"
+      >
+        <div class="chp-head">
+          <strong>{{ hoverCite.book }}</strong>
+          <span v-if="hoverCite.chapter">{{ hoverCite.chapter }}</span>
+        </div>
+        <p class="chp-body">
+          {{ hoverCite.loading ? '正在提取典籍原文…' : hoverCite.text || '点击展开完整典籍原文与注疏' }}
+        </p>
+        <button
+          type="button"
+          class="chp-link"
+          @click="const cid = hoverCite.chunkId; hoverCite = null; store.inspectCitation(cid)"
+        >
+          展开完整典籍原文 →
+        </button>
+      </div>
+    </Teleport>
 
     <!-- Mobile Native Bottom Tab Bar (< 768px) -->
     <nav class="mobile-bottom-bar" aria-label="移动端底部导航">
@@ -2308,7 +2601,10 @@ function onDrawerLinkClick(e) {
 .welcome-stage {
   max-width: 720px;
   margin: 6vh auto 0;
+  padding: 18px 16px 36px;
+  border-radius: 24px;
   text-align: center;
+  background: radial-gradient(ellipse at 50% 30%, rgba(12, 27, 26, 0.24), transparent 72%);
   animation: fade-rise 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -4179,6 +4475,209 @@ function onDrawerLinkClick(e) {
     left: 24px;
     right: 24px;
   }
+  .welcome-stage {
+    margin-top: 2vh;
+    padding: 12px 10px 116px;
+  }
+}
+
+/* Render Cold-Start Gentle Warmup Pill */
+.warming-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(207, 169, 98, 0.14);
+  border: 1px solid rgba(207, 169, 98, 0.42);
+  color: var(--gold-500);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.wp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold-500);
+  animation: tnPulse 1.1s ease-in-out infinite;
+}
+
+/* Chat @Profile Quick Mention Popover & Chips */
+.composer-shell {
+  position: relative;
+}
+
+.mention-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  max-height: 230px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid rgba(207, 169, 98, 0.45);
+  box-shadow: 0 14px 36px rgba(6, 18, 16, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mp-head {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-500);
+  padding: 4px 10px;
+}
+
+.mp-item {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 9px;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-900);
+}
+
+.mp-item.active,
+.mp-item:hover {
+  background: var(--jade-100);
+  border-color: rgba(59, 176, 164, 0.3);
+}
+
+.mp-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mp-main strong {
+  font-size: 13px;
+  color: var(--jade-950);
+}
+
+.mp-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(207, 169, 98, 0.16);
+  color: var(--gold-500);
+}
+
+.mp-sub {
+  font-size: 11.5px;
+  color: var(--ink-500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attached-mentions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+
+.am-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--jade-100);
+  border: 1px solid rgba(59, 176, 164, 0.34);
+  font-size: 11.5px;
+  color: var(--jade-950);
+}
+
+.am-chip span {
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+
+.am-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+/* Desktop Hover Citation Preview Popover */
+.cite-hover-popover {
+  position: fixed;
+  z-index: 2200;
+  width: 320px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid rgba(207, 169, 98, 0.45);
+  box-shadow: 0 18px 42px rgba(4, 15, 13, 0.38);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cite-hover-popover.above {
+  transform: translateY(-100%);
+}
+
+.chp-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chp-head strong {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  color: var(--jade-950);
+}
+
+.chp-head span {
+  font-size: 11px;
+  color: var(--gold-500);
+}
+
+.chp-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-700);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.chp-link {
+  align-self: flex-end;
+  border: none;
+  background: transparent;
+  color: var(--jade-700);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 0 0;
+}
+
+.chp-link:hover {
+  text-decoration: underline;
 }
 
 @media print {

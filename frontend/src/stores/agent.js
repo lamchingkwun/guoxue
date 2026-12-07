@@ -284,6 +284,9 @@ export const useAgentStore = defineStore('agent', () => {
   const providers = ref([]);
   const activeProviderId = ref('env-default');
   const health = ref(null);
+  const backendWarming = ref(false);
+  const backendReady = ref(false);
+  const citationCache = new Map();
 
   const inspectedCitation = ref(null);
   const activeDbDrawer = ref(null); // 'profiles' | 'divination_records' | 'almanac_reminders' | null
@@ -365,8 +368,24 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   async function init() {
+    let warmTimer = null;
+    if (typeof window !== 'undefined') {
+      warmTimer = setTimeout(() => {
+        if (!backendReady.value) backendWarming.value = true;
+      }, 1600);
+    }
+
+    await refreshHealth();
+    if (!health.value && typeof window !== 'undefined') {
+      // One graceful retry when remote Render free container is waking from sleep
+      await new Promise((resolve) => setTimeout(resolve, 2600));
+      await refreshHealth();
+    }
+    if (warmTimer) clearTimeout(warmTimer);
+    backendWarming.value = false;
+    backendReady.value = Boolean(health.value);
+
     await Promise.all([
-      refreshHealth(),
       refreshMockDb(),
       refreshProviders(),
       refreshKbCount(),
@@ -684,9 +703,44 @@ export const useAgentStore = defineStore('agent', () => {
   async function refreshHealth() {
     try {
       const r = await fetch('/api/health');
-      if (r.ok) health.value = await r.json();
+      if (r.ok) {
+        health.value = await r.json();
+        backendReady.value = true;
+        backendWarming.value = false;
+      }
     } catch {
       /* ignore */
+    }
+  }
+
+  async function scanAlmanacDirect(payload) {
+    return await apiJson('/api/tools/almanac-scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: activeChat.value?.id || null,
+        ...payload,
+      }),
+    });
+  }
+
+  async function calibrateEventsDirect(payload) {
+    return await apiJson('/api/tools/calibrate-events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async function fetchCitationSnippet(chunkId) {
+    if (!chunkId) return null;
+    if (citationCache.has(chunkId)) return citationCache.get(chunkId);
+    try {
+      const data = await apiJson(`/api/knowledge/chunk/${encodeURIComponent(chunkId)}`);
+      citationCache.set(chunkId, data);
+      return data;
+    } catch {
+      return null;
     }
   }
 
@@ -1335,6 +1389,8 @@ export const useAgentStore = defineStore('agent', () => {
     providers,
     activeProviderId,
     health,
+    backendWarming,
+    backendReady,
     inspectedCitation,
     activeDbDrawer,
     showSettingsModal,
@@ -1357,6 +1413,9 @@ export const useAgentStore = defineStore('agent', () => {
     importAppBackup,
     calcZiweiDirect,
     calibrateHourDirect,
+    calibrateEventsDirect,
+    scanAlmanacDirect,
+    fetchCitationSnippet,
     saveProvider,
     testProvider,
     createNewChat,

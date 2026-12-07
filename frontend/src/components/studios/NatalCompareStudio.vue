@@ -89,6 +89,68 @@ const calLoading = ref(false);
 const calResult = ref(null);
 const calError = ref('');
 
+// Life-Event Reverse Birth-Hour Calibration Wizard State
+const showEventWizard = ref(false);
+const eventCalLoading = ref(false);
+const eventCalError = ref('');
+const eventCalResult = ref(null);
+const EVENT_CATS = [
+  { key: 'career', label: '事业 / 升学突破' },
+  { key: 'wealth', label: '财运 / 重要资源' },
+  { key: 'relationship', label: '情感 / 婚姻里程碑' },
+  { key: 'relocation', label: '迁徙 / 跨城变动' },
+  { key: 'challenge', label: '压力 / 转型考验' },
+];
+const lifeEvents = ref([
+  { year: 2020, category: 'career', note: '' },
+  { year: 2023, category: 'relocation', note: '' },
+]);
+
+function addLifeEvent() {
+  if (lifeEvents.value.length >= 4) return;
+  lifeEvents.value.push({ year: 2024, category: 'relationship', note: '' });
+}
+
+function removeLifeEvent(idx) {
+  if (lifeEvents.value.length <= 1) return;
+  lifeEvents.value.splice(idx, 1);
+}
+
+async function runEventCalibration() {
+  eventCalError.value = '';
+  const valid = lifeEvents.value.filter((e) => Number(e.year) >= 1920 && Number(e.year) <= 2100);
+  if (!valid.length) {
+    eventCalError.value = '请至少填写 1 个有效年份（1920–2100）。';
+    return;
+  }
+  eventCalLoading.value = true;
+  try {
+    eventCalResult.value = await store.calibrateEventsDirect({
+      calendar: calendar.value,
+      birth_date: birthDate.value,
+      is_leap_month: calendar.value === 'lunar' ? isLeapMonth.value : false,
+      gender: gender.value,
+      birth_place: birthPlace.value.trim() || null,
+      events: valid.map((e) => ({
+        year: Number(e.year),
+        category: e.category,
+        note: e.note || '',
+      })),
+    });
+    playBronzeBell();
+  } catch (err) {
+    eventCalError.value = err.message || '大事反推时辰失败。';
+  } finally {
+    eventCalLoading.value = false;
+  }
+}
+
+async function applyEventCandidate(cand) {
+  timeUnknown.value = false;
+  birthTime.value = cand.sample_time;
+  await runCalculate({ silentAnim: true });
+}
+
 const PERIOD_OPTS = [
   { key: 'dawn', label: '凌晨', sub: '23:00–04:59' },
   { key: 'morning', label: '上午', sub: '05:00–10:59' },
@@ -458,7 +520,108 @@ function askAiDeepReading() {
             <span v-if="result.astro?.summary?.asc_sign" class="ssb-pill">西洋上升：<strong>{{ result.astro.summary.asc_sign }}</strong></span>
             <span v-if="recalibrating" class="ssb-sync-tag">同步定盘中…</span>
           </div>
+          <button
+            type="button"
+            class="ev-wizard-toggle"
+            :class="{ active: showEventWizard }"
+            @click="showEventWizard = !showEventWizard"
+          >
+            {{ showEventWizard ? '收起大事反推时辰 ▴' : '✦ 不确定时辰？用人生大事反推 ▾' }}
+          </button>
         </div>
+
+        <!-- Life-Event Reverse Calibration Wizard -->
+        <div v-if="showEventWizard" class="ev-wizard-box">
+          <div class="evw-head">
+            <div>
+              <h4>人生大事反推精准时辰</h4>
+              <p>填入 1–4 件已发生的关键里程碑年份，系统自动按时柱引动与紫微十二宫三方四正计算 12 时辰历史吻合度。</p>
+            </div>
+            <button
+              v-if="lifeEvents.length < 4"
+              type="button"
+              class="btn-outline sm"
+              @click="addLifeEvent"
+            >
+              + 添加大事年份
+            </button>
+          </div>
+
+          <div class="evw-rows">
+            <div v-for="(ev, eIdx) in lifeEvents" :key="eIdx" class="evw-row">
+              <input
+                v-model.number="ev.year"
+                type="number"
+                min="1920"
+                max="2100"
+                class="evw-year"
+                placeholder="年份"
+              />
+              <select v-model="ev.category" class="evw-select">
+                <option v-for="c in EVENT_CATS" :key="c.key" :value="c.key">{{ c.label }}</option>
+              </select>
+              <input
+                v-model="ev.note"
+                type="text"
+                class="evw-note"
+                placeholder="备注（可选，如：考上大学 / 换城市）"
+              />
+              <button
+                v-if="lifeEvents.length > 1"
+                type="button"
+                class="evw-del"
+                title="移除"
+                @click="removeLifeEvent(eIdx)"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div class="evw-actions">
+            <MagneticActionBtn
+              size="sm"
+              variant="gold"
+              :state="eventCalLoading ? 'loading' : 'idle'"
+              loading-text="推演 12 时辰中…"
+              :disabled="eventCalLoading"
+              :magnetic="motionLevel !== 'minimal'"
+              @click="runEventCalibration"
+            >
+              推演 12 时辰吻合度
+            </MagneticActionBtn>
+            <span v-if="eventCalError" class="evw-err">{{ eventCalError }}</span>
+          </div>
+
+          <div v-if="eventCalResult?.top_candidates?.length" class="evw-results">
+            <article
+              v-for="(cand, cIdx) in eventCalResult.top_candidates"
+              :key="cand.shichen"
+              class="evw-cand"
+              :class="{ top1: cIdx === 0 }"
+            >
+              <div class="evc-top">
+                <div class="evc-title">
+                  <span class="evc-rank">#{{ cIdx + 1 }}</span>
+                  <strong>{{ cand.shichen }}（{{ cand.range }}）</strong>
+                  <span class="evc-meta">时柱 {{ cand.time_pillar }} · 紫微命宫 {{ cand.ming_summary }}</span>
+                </div>
+                <div class="evc-right">
+                  <span class="evc-score">吻合度 {{ cand.confidence_score }}%</span>
+                  <button type="button" class="btn-solid sm" @click="applyEventCandidate(cand)">采纳定盘</button>
+                </div>
+              </div>
+              <div class="evc-bar">
+                <div class="evc-fill" :style="{ width: `${cand.confidence_score}%` }" />
+              </div>
+              <ul class="evc-reasons">
+                <li v-for="(rs, rIdx) in cand.match_reasons" :key="rIdx">{{ rs }}</li>
+              </ul>
+            </article>
+            <p class="evw-disc">{{ eventCalResult.disclaimer }}</p>
+          </div>
+        </div>
+
         <VernierScrubber
           :items="SHICHEN_STOPS"
           :model-value="activeShichenIdx"
@@ -1454,5 +1617,196 @@ function askAiDeepReading() {
   font-size: 11.5px;
   color: var(--gold-500);
   font-weight: 600;
+}
+
+/* Life-Event Reverse Birth-Hour Calibration Wizard */
+.ev-wizard-toggle {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(207, 169, 98, 0.52);
+  background: linear-gradient(135deg, rgba(27, 99, 92, 0.12), rgba(207, 169, 98, 0.14));
+  color: var(--jade-950);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ev-wizard-toggle.active,
+.ev-wizard-toggle:hover {
+  border-color: var(--gold-500);
+}
+
+.ev-wizard-box {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid rgba(207, 169, 98, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.evw-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.evw-head h4 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  color: var(--jade-950);
+}
+
+.evw-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.evw-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.evw-row {
+  display: grid;
+  grid-template-columns: 92px 170px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.evw-year,
+.evw-select,
+.evw-note {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-900);
+  font-size: 12.5px;
+}
+
+.evw-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  font-size: 17px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.evw-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.evw-err {
+  font-size: 12px;
+  color: var(--cinnabar-600);
+}
+
+.evw-results {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.evw-cand {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.evw-cand.top1 {
+  border-color: rgba(207, 169, 98, 0.56);
+  background: linear-gradient(135deg, rgba(27, 99, 92, 0.1), rgba(207, 169, 98, 0.08));
+}
+
+.evc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.evc-title,
+.evc-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.evc-rank {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--jade-900);
+  color: #f3e0ae;
+}
+
+.evc-meta {
+  font-size: 12px;
+  color: var(--ink-600);
+}
+
+.evc-score {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--gold-500);
+}
+
+.evc-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-hairline);
+  overflow: hidden;
+}
+
+.evc-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--jade-700), var(--gold-500));
+}
+
+.evc-reasons {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--ink-700);
+}
+
+.evw-disc {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--ink-500);
+}
+
+@media (max-width: 700px) {
+  .evw-row {
+    grid-template-columns: 84px minmax(0, 1fr) auto;
+  }
+  .evw-note {
+    grid-column: 1 / -1;
+  }
 }
 </style>
