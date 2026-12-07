@@ -1,12 +1,48 @@
 <script setup>
 import { ref, computed } from 'vue';
+import { storeToRefs } from 'pinia';
+import { useAgentStore } from '../../stores/agent.js';
 
 const props = defineProps({
   astro: { type: Object, required: true },
   size: { type: Number, default: 380 },
 });
 
+const { theme } = storeToRefs(useAgentStore());
+
 const hoveredPlanet = ref(null);
+const lockedPlanet = ref(null);
+const activePlanetKey = computed(() => hoveredPlanet.value || lockedPlanet.value);
+
+const connectedPlanetKeys = computed(() => {
+  const key = activePlanetKey.value;
+  if (!key) return new Set();
+  const s = new Set([key]);
+  for (const ch of aspectChords.value) {
+    if (ch.a === key) s.add(ch.b);
+    if (ch.b === key) s.add(ch.a);
+  }
+  return s;
+});
+
+function toggleLockPlanet(key) {
+  lockedPlanet.value = lockedPlanet.value === key ? null : key;
+}
+
+const outerTicks = Array.from({ length: 36 }, (_, i) => {
+  const rad = (i * 10 * Math.PI) / 180;
+  const isMajor = i % 3 === 0;
+  const r1 = 197;
+  const r2 = isMajor ? 205 : 201;
+  return {
+    i,
+    isMajor,
+    x1: 210 + r1 * Math.cos(rad),
+    y1: 210 + r1 * Math.sin(rad),
+    x2: 210 + r2 * Math.cos(rad),
+    y2: 210 + r2 * Math.sin(rad),
+  };
+});
 
 const SIGNS = [
   { key: 'Aries', cn: '白羊', sym: '♈', elem: 'fire' },
@@ -213,8 +249,8 @@ const aspectChords = computed(() => {
 });
 
 const activePlanetObj = computed(() => {
-  if (!hoveredPlanet.value) return null;
-  const p = placedPlanets.value.find((item) => item.key === hoveredPlanet.value);
+  if (!activePlanetKey.value) return null;
+  const p = placedPlanets.value.find((item) => item.key === activePlanetKey.value);
   if (!p) return null;
   const rel = aspectChords.value
     .filter((ch) => ch.a === p.key || ch.b === p.key)
@@ -228,7 +264,7 @@ const activePlanetObj = computed(() => {
 </script>
 
 <template>
-  <div class="astro-wheel-wrap">
+  <div class="astro-wheel-wrap" :class="{ 'is-dark': theme === 'dark' }">
     <svg
       class="astro-svg"
       viewBox="0 0 420 420"
@@ -236,8 +272,38 @@ const activePlanetObj = computed(() => {
       role="img"
       aria-label="西洋占星本命星盘"
     >
+      <defs>
+        <filter id="astro-glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="2.6" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <radialGradient id="astro-core-sheen" cx="50%" cy="50%" r="55%">
+          <stop offset="0%" stop-color="rgba(207, 169, 98, 0.14)" />
+          <stop offset="65%" stop-color="rgba(59, 176, 164, 0.05)" />
+          <stop offset="100%" stop-color="rgba(207, 169, 98, 0)" />
+        </radialGradient>
+      </defs>
+
+      <!-- Slow-rotating outer celestial gilt calibration ring -->
+      <g class="astrolabe-outer-ring">
+        <circle :cx="CX" :cy="CY" r="206" fill="none" stroke="rgba(207, 169, 98, 0.32)" stroke-width="0.8" stroke-dasharray="3 5" />
+        <line
+          v-for="t in outerTicks"
+          :key="t.i"
+          :x1="t.x1"
+          :y1="t.y1"
+          :x2="t.x2"
+          :y2="t.y2"
+          :stroke="t.isMajor ? '#cfa962' : 'rgba(207, 169, 98, 0.45)'"
+          :stroke-width="t.isMajor ? 1.3 : 0.7"
+        />
+      </g>
+
       <!-- Subtle backdrop circle -->
-      <circle :cx="CX" :cy="CY" :r="R_OUTER + 4" fill="#ffffff" stroke="#e6e3da" stroke-width="1" />
+      <circle :cx="CX" :cy="CY" :r="R_OUTER + 3" class="wheel-outer-disc" stroke-width="1.2" />
 
       <!-- 12 Zodiac Sign Sectors -->
       <g>
@@ -246,7 +312,7 @@ const activePlanetObj = computed(() => {
           :key="s.key"
           :d="s.path"
           :fill="s.bg"
-          stroke="#e2dfd4"
+          class="zodiac-sector"
           stroke-width="0.9"
         />
         <text
@@ -264,9 +330,10 @@ const activePlanetObj = computed(() => {
       </g>
 
       <!-- Inner Rings -->
-      <circle :cx="CX" :cy="CY" :r="R_SIGN_IN" fill="#fdfcf9" stroke="#d4d0c3" stroke-width="1.1" />
-      <circle :cx="CX" :cy="CY" :r="R_HOUSE_IN" fill="none" stroke="#ece9e0" stroke-width="0.8" stroke-dasharray="2 3" />
-      <circle :cx="CX" :cy="CY" :r="R_ASPECT" fill="#ffffff" stroke="#dedad0" stroke-width="1" />
+      <circle :cx="CX" :cy="CY" :r="R_SIGN_IN" class="wheel-inner-ring" stroke-width="1.15" />
+      <circle :cx="CX" :cy="CY" :r="R_HOUSE_IN" fill="none" class="wheel-dashed-ring" stroke-width="0.85" stroke-dasharray="2 3" />
+      <circle :cx="CX" :cy="CY" :r="R_ASPECT" class="wheel-aspect-disc" stroke-width="1" />
+      <circle :cx="CX" :cy="CY" :r="R_ASPECT" fill="url(#astro-core-sheen)" />
 
       <!-- House Cusp Lines & Numbers -->
       <g>
@@ -277,9 +344,9 @@ const activePlanetObj = computed(() => {
           :y1="h.y1"
           :x2="h.x2"
           :y2="h.y2"
-          :stroke="h.isAxis ? '#144944' : '#dedad0'"
-          :stroke-width="h.isAxis ? 1.4 : 0.85"
-          :opacity="h.isAxis ? 0.65 : 0.9"
+          :class="h.isAxis ? 'cusp-axis' : 'cusp-line'"
+          :stroke-width="h.isAxis ? 1.5 : 0.85"
+          :opacity="h.isAxis ? 0.78 : 0.88"
         />
         <text
           v-for="h in houseCusps"
@@ -303,10 +370,11 @@ const activePlanetObj = computed(() => {
           :y1="ch.y1"
           :x2="ch.x2"
           :y2="ch.y2"
-          :stroke="ch.color"
+          :stroke="activePlanetKey && (ch.a === activePlanetKey || ch.b === activePlanetKey) ? '#e8bd68' : ch.color"
           :stroke-dasharray="ch.dashed ? '3 3' : undefined"
-          :stroke-width="hoveredPlanet && (ch.a === hoveredPlanet || ch.b === hoveredPlanet) ? 2.1 : 1.05"
-          :opacity="!hoveredPlanet ? 0.42 : ch.a === hoveredPlanet || ch.b === hoveredPlanet ? 0.95 : 0.08"
+          :stroke-width="activePlanetKey && (ch.a === activePlanetKey || ch.b === activePlanetKey) ? 2.5 : 1.05"
+          :opacity="!activePlanetKey ? 0.45 : ch.a === activePlanetKey || ch.b === activePlanetKey ? 1 : 0.08"
+          :filter="activePlanetKey && (ch.a === activePlanetKey || ch.b === activePlanetKey) ? 'url(#astro-glow)' : undefined"
           class="aspect-line"
         />
       </g>
@@ -322,18 +390,30 @@ const activePlanetObj = computed(() => {
         v-for="p in placedPlanets"
         :key="p.key"
         class="planet-node"
+        :class="{ dimmed: activePlanetKey && !connectedPlanetKeys.has(p.key) }"
         @mouseenter="hoveredPlanet = p.key"
         @mouseleave="hoveredPlanet = null"
+        @click="toggleLockPlanet(p.key)"
       >
-        <line :x1="p.tx1" :y1="p.ty1" :x2="p.tx2" :y2="p.ty2" :stroke="p.color" stroke-width="1.3" />
+        <line :x1="p.tx1" :y1="p.ty1" :x2="p.tx2" :y2="p.ty2" :stroke="p.color" stroke-width="1.35" />
+        <circle
+          v-if="activePlanetKey === p.key"
+          :cx="p.x"
+          :cy="p.y"
+          r="15.5"
+          fill="none"
+          stroke="#e8bd68"
+          stroke-width="1.6"
+          class="planet-pulse-ring"
+        />
         <circle
           :cx="p.x"
           :cy="p.y"
-          :r="hoveredPlanet === p.key ? 12.5 : 10.5"
-          fill="#ffffff"
-          :stroke="p.color"
-          :stroke-width="hoveredPlanet === p.key ? 2 : 1.35"
+          :r="activePlanetKey === p.key ? 13 : 10.6"
           class="planet-circle"
+          :stroke="activePlanetKey === p.key ? '#e8bd68' : p.color"
+          :stroke-width="activePlanetKey === p.key ? 2.2 : 1.4"
+          :filter="activePlanetKey === p.key ? 'url(#astro-glow)' : undefined"
         />
         <text
           :x="p.x"
@@ -347,9 +427,24 @@ const activePlanetObj = computed(() => {
         </text>
       </g>
 
-      <!-- Center Emblem -->
-      <circle :cx="CX" :cy="CY" r="16" fill="#f7f6f2" stroke="#e6e3da" stroke-width="1" />
-      <text :x="CX" :y="CY + 1" text-anchor="middle" dominant-baseline="central" class="center-mark">星盘</text>
+      <!-- Dynamic Center Emblem -->
+      <circle :cx="CX" :cy="CY" :r="activePlanetObj ? 23 : 17" class="wheel-center-disc" stroke-width="1.2" />
+      <template v-if="activePlanetObj">
+        <text
+          :x="CX"
+          :y="CY - 4"
+          :fill="activePlanetObj.color"
+          text-anchor="middle"
+          dominant-baseline="central"
+          class="center-planet-sym"
+        >
+          {{ activePlanetObj.sym }}
+        </text>
+        <text :x="CX" :y="CY + 10" text-anchor="middle" dominant-baseline="central" class="center-mark">
+          {{ activePlanetObj.cn }}
+        </text>
+      </template>
+      <text v-else :x="CX" :y="CY + 1" text-anchor="middle" dominant-baseline="central" class="center-mark">星盘</text>
     </svg>
 
     <!-- Live Hover Inspector Bar -->
@@ -386,6 +481,60 @@ const activePlanetObj = computed(() => {
   height: auto;
   display: block;
   user-select: none;
+  filter: drop-shadow(0 8px 22px rgba(20, 73, 68, 0.08));
+}
+
+.astrolabe-outer-ring {
+  transform-origin: 210px 210px;
+  animation: astro-ring-spin 90s linear infinite;
+}
+
+@keyframes astro-ring-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.wheel-outer-disc {
+  fill: var(--bg-surface);
+  stroke: var(--border-strong);
+}
+
+.zodiac-sector {
+  stroke: #e2dfd4;
+  transition: opacity 0.2s ease;
+}
+
+.wheel-inner-ring {
+  fill: #fdfcf9;
+  stroke: #d4d0c3;
+}
+
+.wheel-dashed-ring {
+  stroke: #ece9e0;
+}
+
+.wheel-aspect-disc {
+  fill: #ffffff;
+  stroke: #dedad0;
+}
+
+.cusp-axis {
+  stroke: #144944;
+}
+
+.cusp-line {
+  stroke: #dedad0;
+}
+
+.wheel-center-disc {
+  fill: #f7f6f2;
+  stroke: #cfa962;
+  transition: r 0.18s ease;
+}
+
+.center-planet-sym {
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .zodiac-glyph {
@@ -408,10 +557,78 @@ const activePlanetObj = computed(() => {
 
 .planet-node {
   cursor: pointer;
+  transition: opacity 0.18s ease;
+}
+
+.planet-node.dimmed {
+  opacity: 0.32;
 }
 
 .planet-circle {
+  fill: #ffffff;
   transition: r 0.16s ease, stroke-width 0.16s ease;
+}
+
+.planet-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: planet-beacon 1.6s ease-out infinite;
+}
+
+@keyframes planet-beacon {
+  0% { opacity: 0.9; transform: scale(0.82); }
+  100% { opacity: 0; transform: scale(1.42); }
+}
+
+.astro-wheel-wrap.is-dark .zodiac-sector {
+  opacity: 0.18;
+  stroke: rgba(207, 169, 98, 0.25);
+}
+
+.astro-wheel-wrap.is-dark .wheel-inner-ring {
+  fill: #14211f;
+  stroke: #2e4a44;
+}
+
+.astro-wheel-wrap.is-dark .wheel-dashed-ring {
+  stroke: rgba(207, 169, 98, 0.18);
+}
+
+.astro-wheel-wrap.is-dark .wheel-aspect-disc {
+  fill: #0f1918;
+  stroke: #2a433e;
+}
+
+.astro-wheel-wrap.is-dark .cusp-axis {
+  stroke: #e8d094;
+}
+
+.astro-wheel-wrap.is-dark .cusp-line {
+  stroke: #273e3a;
+}
+
+.astro-wheel-wrap.is-dark .planet-circle {
+  fill: #182725;
+}
+
+.astro-wheel-wrap.is-dark .wheel-center-disc {
+  fill: #142220;
+  stroke: #cfa962;
+}
+
+.astro-wheel-wrap.is-dark .axis-tag {
+  fill: #e8d094;
+}
+
+.astro-wheel-wrap.is-dark .center-mark {
+  fill: #c7d4ce;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .astrolabe-outer-ring,
+  .planet-pulse-ring {
+    animation: none;
+  }
 }
 
 .planet-glyph {

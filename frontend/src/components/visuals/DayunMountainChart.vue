@@ -1,11 +1,11 @@
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount, computed } from 'vue';
 import * as echarts from 'echarts/core';
-import { LineChart } from 'echarts/charts';
+import { LineChart, EffectScatterChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, MarkPointComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 
-echarts.use([LineChart, GridComponent, TooltipComponent, MarkPointComponent, CanvasRenderer]);
+echarts.use([LineChart, EffectScatterChart, GridComponent, TooltipComponent, MarkPointComponent, CanvasRenderer]);
 
 const props = defineProps({
   dayunList: { type: Array, default: () => [] },
@@ -117,7 +117,9 @@ function renderChart() {
           },
         })),
         lineStyle: {
-          width: 2.8,
+          width: 3,
+          shadowBlur: 12,
+          shadowColor: dark ? 'rgba(76, 196, 184, 0.45)' : 'rgba(27, 99, 92, 0.25)',
           color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
             { offset: 0, color: dark ? '#28867c' : '#1b635c' },
             { offset: 0.55, color: dark ? '#4cc4b8' : '#22786f' },
@@ -126,8 +128,8 @@ function renderChart() {
         },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: dark ? 'rgba(59, 176, 164, 0.34)' : 'rgba(27, 99, 92, 0.22)' },
-            { offset: 0.72, color: dark ? 'rgba(207, 169, 98, 0.08)' : 'rgba(207, 169, 98, 0.07)' },
+            { offset: 0, color: dark ? 'rgba(59, 176, 164, 0.38)' : 'rgba(27, 99, 92, 0.25)' },
+            { offset: 0.68, color: dark ? 'rgba(207, 169, 98, 0.12)' : 'rgba(207, 169, 98, 0.1)' },
             { offset: 1, color: 'rgba(27, 99, 92, 0.01)' },
           ]),
         },
@@ -139,13 +141,48 @@ function renderChart() {
             {
               coord: [active.idx, active.value],
               value: '当前',
-              itemStyle: { color: '#cfa962' },
+              itemStyle: { color: '#cfa962', shadowBlur: 10, shadowColor: 'rgba(207,169,98,0.6)' },
             },
             ...(peak.idx !== active.idx
               ? [{ coord: [peak.idx, peak.value], value: '高光', itemStyle: { color: '#1b635c' } }]
               : []),
           ],
         },
+      },
+      {
+        type: 'effectScatter',
+        coordinateSystem: 'cartesian2d',
+        zlevel: 2,
+        silent: true,
+        rippleEffect: {
+          brushType: 'stroke',
+          scale: 4.4,
+          period: 3.4,
+        },
+        symbolSize: 12,
+        data: [
+          {
+            value: [active.idx, active.value],
+            itemStyle: {
+              color: '#e8d094',
+              shadowBlur: 16,
+              shadowColor: 'rgba(207, 169, 98, 0.85)',
+            },
+          },
+          ...(peak.idx !== active.idx
+            ? [
+                {
+                  value: [peak.idx, peak.value],
+                  symbolSize: 9,
+                  itemStyle: {
+                    color: dark ? '#4cc4b8' : '#28867c',
+                    shadowBlur: 12,
+                    shadowColor: 'rgba(59, 176, 164, 0.7)',
+                  },
+                },
+              ]
+            : []),
+        ],
       },
     ],
   });
@@ -180,9 +217,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .dayun-mountain-shell {
-  background: var(--bg-canvas);
+  background: var(--bg-surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border-hairline);
-  border-radius: 13px;
+  border-radius: 14px;
   padding: 12px 14px 6px;
 }
 

@@ -18,6 +18,9 @@ import OnboardingWizard from './components/modals/OnboardingWizard.vue';
 import SiteGuideModal from './components/modals/SiteGuideModal.vue';
 import SpotlightCard from './components/vfx/SpotlightCard.vue';
 import BorderBeam from './components/vfx/BorderBeam.vue';
+import GlobalCosmosBackdrop from './components/vfx/GlobalCosmosBackdrop.vue';
+import GlobalClickSpark from './components/vfx/GlobalClickSpark.vue';
+import CelestialOrbWebGL from './components/vfx/CelestialOrbWebGL.vue';
 import { startSiteSpotlightTour } from './utils/vfx/siteTour.js';
 import AdminDashboardStudio from './components/admin/AdminDashboardStudio.vue';
 import ChatRichCard from './components/chat/ChatRichCard.vue';
@@ -37,6 +40,7 @@ const {
   persona,
   appProfiles,
   savedReports,
+  solarTerm,
   showOnboarding,
   showGuideModal,
   messages,
@@ -253,6 +257,12 @@ function onGlobalAdminKey(e) {
   }
 }
 
+function onViewportResize() {
+  if (window.innerWidth <= 900 && showRightPanel.value) {
+    showRightPanel.value = false;
+  }
+}
+
 onMounted(() => {
   store.init();
   try {
@@ -264,10 +274,12 @@ onMounted(() => {
     /* ignore */
   }
   window.addEventListener('keydown', onGlobalAdminKey);
+  window.addEventListener('resize', onViewportResize, { passive: true });
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalAdminKey);
+  window.removeEventListener('resize', onViewportResize);
 });
 
 watch(
@@ -286,6 +298,9 @@ watch(
 function onStudioNavClick(viewKey) {
   activeView.value = viewKey;
   mobileDrawerOpen.value = false;
+  if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+    showRightPanel.value = false;
+  }
 }
 
 function openReportWithTarget(target = null) {
@@ -467,6 +482,10 @@ function onDrawerLinkClick(e) {
 </script>
 
 <template>
+  <!-- Full-Viewport Living OGL WebGL Celestial Backdrop + Global ClickSpark -->
+  <GlobalCosmosBackdrop :theme="theme" :season="solarTerm?.season || 'winter'" :motion-level="motionLevel" />
+  <GlobalClickSpark :motion-level="motionLevel" :theme="theme" />
+
   <div class="app-shell">
     <!-- Mobile Drawer Scrim -->
     <div v-if="mobileDrawerOpen" class="mobile-scrim" @click="mobileDrawerOpen = false" />
@@ -783,16 +802,18 @@ function onDrawerLinkClick(e) {
 
             <div v-else key="chat" class="chat-view-col">
             <div ref="chatScrollEl" class="chat-feed">
-              <!-- Welcome Empty State -->
+              <!-- Welcome Empty State with Live WebGL Plasma Celestial Orb -->
               <div v-if="messages.length === 0" class="welcome-stage">
-                <div class="welcome-emblem" aria-hidden="true">
-                  <svg viewBox="0 0 36 36" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5">
-                    <circle cx="18" cy="18" r="14" />
-                    <circle cx="18" cy="18" r="9" stroke-dasharray="2.5 2.5" opacity="0.55" />
-                    <path d="M18 4a7 7 0 0 1 0 14 7 7 0 0 0 0 14" />
-                    <circle cx="18" cy="11" r="1.4" fill="currentColor" stroke="none" />
-                    <circle cx="18" cy="25" r="1.4" fill="currentColor" stroke="none" />
-                  </svg>
+                <div class="welcome-orb-stage">
+                  <CelestialOrbWebGL :size="168" :theme="theme" :motion-level="motionLevel">
+                    <svg viewBox="0 0 80 80" width="64" height="64" fill="none" class="orb-astrolabe-svg">
+                      <circle cx="40" cy="40" r="34" stroke="rgba(232,208,148,0.68)" stroke-width="1" stroke-dasharray="3 4" class="orb-ring-cw" />
+                      <circle cx="40" cy="40" r="24" stroke="var(--jade-700)" stroke-width="1.3" opacity="0.85" />
+                      <path d="M40 16a12 12 0 0 1 0 24 12 12 0 0 0 0 24" stroke="var(--jade-950)" stroke-width="1.5" />
+                      <circle cx="40" cy="28" r="2.2" fill="#cfa962" />
+                      <circle cx="40" cy="52" r="2.2" fill="var(--jade-700)" />
+                    </svg>
+                  </CelestialOrbWebGL>
                 </div>
                 <h2 class="welcome-heading">观历法干支，参经典原典</h2>
                 <p class="welcome-copy">
@@ -1514,17 +1535,21 @@ function onDrawerLinkClick(e) {
 
 <style scoped>
 .app-shell {
+  position: relative;
+  z-index: 1;
   display: flex;
   height: 100vh;
-  background: var(--bg-canvas);
+  background: transparent;
   overflow: hidden;
 }
 
-/* Left Sidebar */
+/* Left Sidebar (Frosted Glass) */
 .sidebar {
   width: 248px;
   flex-shrink: 0;
   background: var(--bg-sidebar);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border-right: 1px solid var(--border-hairline);
   display: flex;
   flex-direction: column;
@@ -2011,6 +2036,17 @@ function onDrawerLinkClick(e) {
   margin: 6vh auto 0;
   text-align: center;
   animation: fade-rise 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.welcome-orb-stage {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.orb-ring-cw {
+  transform-origin: 40px 40px;
+  animation: spin-slow 24s linear infinite;
 }
 
 .welcome-emblem {

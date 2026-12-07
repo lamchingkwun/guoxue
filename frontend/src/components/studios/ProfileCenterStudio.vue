@@ -568,8 +568,10 @@ onMounted(() => {
 .pf-title-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex-wrap: wrap;
+  gap: 6px 7px;
   font-size: 15.5px;
+  min-width: 0;
 }
 
 .rel-chip {
@@ -578,6 +580,8 @@ onMounted(() => {
   border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--ink-700);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pri-chip {
@@ -587,11 +591,15 @@ onMounted(() => {
   background: var(--jade-100);
   color: var(--jade-900);
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pf-mini-acts {
   display: flex;
   gap: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .link-btn {

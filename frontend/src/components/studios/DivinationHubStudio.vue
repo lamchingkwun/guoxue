@@ -8,12 +8,14 @@ import ShareCardModal from '../visuals/ShareCardModal.vue';
 import AtroposCard from '../vfx/AtroposCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
 import DecryptedText from '../vfx/DecryptedText.vue';
+import SpotlightCard from '../vfx/SpotlightCard.vue';
+import CelestialOrbWebGL from '../vfx/CelestialOrbWebGL.vue';
 import { burstGoldDust, hapticTap } from '../../utils/vfx/celebrate.js';
 import { playBambooClick, playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat', 'tarot-complete']);
 const store = useAgentStore();
-const { motionLevel } = storeToRefs(store);
+const { motionLevel, theme } = storeToRefs(store);
 const holdOrbEl = ref(null);
 const hexTrioEl = ref(null);
 let shakeTween = null;
@@ -281,13 +283,16 @@ const HOLD_CIRC = 2 * Math.PI * 58;
 
           <!-- 3 Hexagrams with Yao SVG Bars -->
           <div ref="hexTrioEl" class="hex-trio">
-            <div
+            <SpotlightCard
               v-for="hx in [
                 { role: '本卦 · 事之初', gua: mhResult.ben_gua, lines: mhResult.ben_lines, showMoving: true },
                 { role: '互卦 · 事之中', gua: mhResult.hu_gua, lines: mhResult.hu_lines, showMoving: false },
                 { role: '变卦 · 事之末', gua: mhResult.bian_gua, lines: mhResult.bian_lines, showMoving: false },
               ]"
               :key="hx.role"
+              tag="div"
+              tone="gold"
+              :disabled="motionLevel === 'minimal'"
               class="hex-card"
             >
               <span class="hex-role">{{ hx.role }}</span>
@@ -307,7 +312,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
                 </div>
               </div>
               <span class="hex-sub">上{{ hx.gua?.upper }} / 下{{ hx.gua?.lower }}</span>
-            </div>
+            </SpotlightCard>
           </div>
 
           <div class="tiyong-summary">
@@ -336,42 +341,44 @@ const HOLD_CIRC = 2 * Math.PI * 58;
           placeholder="可选：写下你此刻想问的问题…"
         />
 
-        <!-- Hold Ritual Stage -->
+        <!-- Hold Ritual Stage with Live 220px WebGL Plasma Energy Vortex Orb -->
         <div v-if="!oracleCard" class="hold-stage">
           <button
             ref="holdOrbEl"
             type="button"
-            class="hold-orb"
+            class="hold-orb hold-orb-webgl"
             :class="{ holding }"
             @pointerdown="startHold"
             @pointerup="cancelHold"
             @pointerleave="cancelHold"
             @pointercancel="cancelHold"
           >
-            <svg viewBox="0 0 132 132" width="132" height="132" class="hold-svg">
-              <circle cx="66" cy="66" r="58" fill="none" stroke="var(--border-hairline)" stroke-width="5" />
-              <circle
-                cx="66"
-                cy="66"
-                r="58"
-                fill="none"
-                stroke="#1b635c"
-                stroke-width="5"
-                stroke-linecap="round"
-                :stroke-dasharray="HOLD_CIRC"
-                :stroke-dashoffset="HOLD_CIRC * (1 - holdProgress / 100)"
-                transform="rotate(-90 66 66)"
-              />
-            </svg>
-            <div class="hold-inner">
-              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 3a4.5 4.5 0 0 1 0 9 4.5 4.5 0 0 0 0 9" />
-                <circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" />
-                <circle cx="12" cy="16.5" r="1" fill="currentColor" stroke="none" />
+            <CelestialOrbWebGL :size="214" :energized="holding" :theme="theme" :motion-level="motionLevel">
+              <svg viewBox="0 0 132 132" width="144" height="144" class="hold-svg">
+                <circle cx="66" cy="66" r="58" fill="none" stroke="rgba(207, 169, 98, 0.28)" stroke-width="4" />
+                <circle
+                  cx="66"
+                  cy="66"
+                  r="58"
+                  fill="none"
+                  stroke="#e2bd6a"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                  :stroke-dasharray="HOLD_CIRC"
+                  :stroke-dashoffset="HOLD_CIRC * (1 - holdProgress / 100)"
+                  transform="rotate(-90 66 66)"
+                />
               </svg>
-              <span>{{ holding ? '凝神静候…' : '长按开启指引' }}</span>
-            </div>
+              <div class="hold-inner">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 3a4.5 4.5 0 0 1 0 9 4.5 4.5 0 0 0 0 9" />
+                  <circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
+                  <circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none" />
+                </svg>
+                <span>{{ holding ? '凝神聚气…' : '长按开启百签' }}</span>
+              </div>
+            </CelestialOrbWebGL>
           </button>
           <button type="button" class="quick-draw-link" @click="revealOracle">或直接轻点抽签</button>
         </div>
@@ -709,28 +716,28 @@ const HOLD_CIRC = 2 * Math.PI * 58;
 
 .hold-orb {
   position: relative;
-  width: 148px;
-  height: 148px;
+  width: 214px;
+  height: 214px;
   border-radius: 999px;
   border: none;
-  background: var(--bg-canvas);
+  background: transparent;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   user-select: none;
   touch-action: none;
-  transition: transform 0.2s var(--ease-spring), box-shadow 0.25s ease;
-  box-shadow: 0 8px 24px rgba(20, 73, 68, 0.08);
+  transition: transform 0.22s var(--ease-spring), filter 0.25s ease;
 }
 
 .hold-orb:hover {
-  transform: scale(1.03);
+  transform: scale(1.04);
+  filter: drop-shadow(0 0 24px rgba(207, 169, 98, 0.35));
 }
 
 .hold-orb.holding {
-  transform: scale(0.96);
-  box-shadow: 0 0 0 14px rgba(27, 99, 92, 0.1), 0 0 0 28px rgba(27, 99, 92, 0.04);
+  transform: scale(0.95);
+  filter: drop-shadow(0 0 36px rgba(232, 208, 148, 0.65));
 }
 
 .hold-svg {
@@ -763,6 +770,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
 .oracle-result {
   width: 100%;
   max-width: 560px;
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
   gap: 18px;

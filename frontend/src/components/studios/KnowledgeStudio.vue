@@ -1,7 +1,9 @@
 <script setup>
 import { ref, computed, onMounted, watch, nextTick } from 'vue';
+import { storeToRefs } from 'pinia';
 import { useAgentStore } from '../../stores/agent.js';
 import { renderMarkdown, slugifyHeading } from '../../composables/useMarkdown.js';
+import SpotlightCard from '../vfx/SpotlightCard.vue';
 
 const props = defineProps({
   editable: { type: Boolean, default: false },
@@ -9,6 +11,7 @@ const props = defineProps({
 });
 
 const store = useAgentStore();
+const { motionLevel } = storeToRefs(store);
 
 const SYSTEMS = [
   { key: 'bazi_classics', label: '八字典籍', desc: '穷通、三命、滴天髓、子平真诠等经典原典与法则' },
@@ -555,10 +558,13 @@ onMounted(async () => {
 
       <!-- Three Domain Libraries Switcher -->
       <div class="system-tabs">
-        <button
+        <SpotlightCard
           v-for="sys in SYSTEMS"
           :key="sys.key"
+          tag="button"
           type="button"
+          tone="jade"
+          :disabled="motionLevel === 'minimal'"
           class="sys-card"
           :class="{ active: activeSystem === sys.key }"
           @click="activeSystem = sys.key"
@@ -570,7 +576,7 @@ onMounted(async () => {
             </span>
           </div>
           <div class="sys-desc">{{ sys.desc }}</div>
-        </button>
+        </SpotlightCard>
       </div>
 
       <!-- Expandable Live Hybrid Search Tester -->

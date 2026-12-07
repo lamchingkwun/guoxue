@@ -226,6 +226,12 @@ function confirm() {
 
   phase.value = 'revealing';
   playCardFlip();
+  hapticTap(14);
+  burstGoldDust({
+    motionLevel: motionLevel.value,
+    intensity: picks.length === CARDS_PER_DRAW - 1 ? 'grand' : 'soft',
+    origin: { x: 0.5, y: 0.48 },
+  });
   announce.value = `第 ${picks.length + 1} 张翻开：${spread.value.positions[picks.length]} ${card.nameZh} ${reversed ? '逆位' : '正位'}。`;
 
   revealTimer = setTimeout(
@@ -236,7 +242,6 @@ function confirm() {
       if (picks.length === CARDS_PER_DRAW) {
         playBronzeBell();
         hapticTap([14, 30, 18]);
-        burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.5, y: 0.56 } });
       }
       nextTick(() => {
         if (!done.value) fanEl.value?.querySelector('button.card:not([disabled])')?.focus();
@@ -487,6 +492,7 @@ function onFanKey(evt) {
           </p>
 
           <div ref="pulledEl" class="card-wrap">
+            <div v-if="phase === 'revealing'" class="reveal-starburst" aria-hidden="true" />
             <div
               class="pulled-card"
               :class="{ revealing: phase === 'revealing' }"
@@ -977,7 +983,35 @@ function onFanKey(evt) {
 
 .card:not(.taken):not([disabled]):hover .flip,
 .card:not(.taken):not([disabled]):focus-visible .flip {
-  transform: translateY(-20px);
+  transform: translateY(-30px) scale(1.08);
+  filter: drop-shadow(0 16px 26px rgba(207, 169, 98, 0.48)) drop-shadow(0 0 14px rgba(76, 196, 184, 0.36));
+}
+
+.reveal-starburst {
+  position: absolute;
+  inset: -44px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(232, 208, 148, 0.32) 18deg,
+    transparent 36deg,
+    transparent 72deg,
+    rgba(76, 196, 184, 0.24) 90deg,
+    transparent 108deg,
+    transparent 144deg,
+    rgba(232, 208, 148, 0.34) 162deg,
+    transparent 180deg,
+    transparent 216deg,
+    rgba(76, 196, 184, 0.24) 234deg,
+    transparent 252deg,
+    transparent 288deg,
+    rgba(232, 208, 148, 0.32) 306deg,
+    transparent 324deg
+  );
+  animation: spin-slow 6s linear infinite;
+  filter: blur(2px);
 }
 
 .flip {

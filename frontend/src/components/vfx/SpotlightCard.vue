@@ -39,6 +39,7 @@ function onLeave() {
     @pointerleave="onLeave"
   >
     <div v-if="!disabled" class="vfx-spot-layer" aria-hidden="true" />
+    <div v-if="!disabled" class="vfx-spot-border" aria-hidden="true" />
     <div class="vfx-spot-content">
       <slot />
     </div>
@@ -56,37 +57,59 @@ function onLeave() {
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.24s ease;
   z-index: 0;
 }
 
-.vfx-spotlight-card.is-hovering .vfx-spot-layer {
+.vfx-spot-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.24s ease;
+  z-index: 2;
+  background: radial-gradient(
+    240px circle at var(--spot-x) var(--spot-y),
+    rgba(232, 208, 148, 0.92),
+    rgba(59, 176, 164, 0.52) 48%,
+    transparent 76%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+.vfx-spotlight-card.is-hovering .vfx-spot-layer,
+.vfx-spotlight-card.is-hovering .vfx-spot-border {
   opacity: 1;
 }
 
 .vfx-spotlight-card.tone-jade .vfx-spot-layer {
   background: radial-gradient(
-    280px circle at var(--spot-x) var(--spot-y),
-    rgba(40, 134, 124, 0.14),
-    rgba(207, 169, 98, 0.05) 45%,
+    320px circle at var(--spot-x) var(--spot-y),
+    rgba(59, 176, 164, 0.24),
+    rgba(207, 169, 98, 0.1) 46%,
     transparent 74%
   );
 }
 
 .vfx-spotlight-card.tone-gold .vfx-spot-layer {
   background: radial-gradient(
-    280px circle at var(--spot-x) var(--spot-y),
-    rgba(207, 169, 98, 0.2),
-    rgba(40, 134, 124, 0.06) 48%,
+    320px circle at var(--spot-x) var(--spot-y),
+    rgba(232, 208, 148, 0.3),
+    rgba(59, 176, 164, 0.11) 48%,
     transparent 74%
   );
 }
 
 .vfx-spotlight-card.tone-subtle .vfx-spot-layer {
   background: radial-gradient(
-    240px circle at var(--spot-x) var(--spot-y),
-    rgba(40, 134, 124, 0.09),
-    transparent 72%
+    280px circle at var(--spot-x) var(--spot-y),
+    rgba(59, 176, 164, 0.16),
+    rgba(207, 169, 98, 0.06) 50%,
+    transparent 74%
   );
 }
 

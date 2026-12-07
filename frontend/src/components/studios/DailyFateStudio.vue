@@ -678,7 +678,38 @@ onMounted(() => {
       <Transition name="day-fade" mode="out-in">
       <div v-if="daily && activeSystemTab === 'bazi'" :key="'bazi-' + daily.date" class="day-view-wrap">
         <section class="hero-panel hero-panel-vfx" :class="{ 'is-switching': switchingDate }" data-tour="daily-hero">
-          <BorderBeam :active="motionLevel !== 'minimal'" :duration="8" />
+          <BorderBeam :active="motionLevel !== 'minimal'" :duration="6.5" />
+          <!-- Rotating Celestial 12-Branch & Bagua Astrolabe Watermark -->
+          <svg
+            v-if="motionLevel !== 'minimal'"
+            class="hero-astrolabe-watermark"
+            viewBox="0 0 320 320"
+            aria-hidden="true"
+          >
+            <g class="astro-ring-outer">
+              <circle cx="160" cy="160" r="146" fill="none" stroke="rgba(207,169,98,0.28)" stroke-width="1" stroke-dasharray="4 6" />
+              <circle cx="160" cy="160" r="122" fill="none" stroke="rgba(40,134,124,0.24)" stroke-width="1" />
+              <text
+                v-for="(br, bi) in ['子','丑','寅','卯','辰','巳','午','未','申','酉','戌','亥']"
+                :key="br"
+                :x="160 + 134 * Math.cos(((bi * 30 - 90) * Math.PI) / 180)"
+                :y="160 + 134 * Math.sin(((bi * 30 - 90) * Math.PI) / 180) + 4"
+                text-anchor="middle"
+                class="ast-glyph"
+              >{{ br }}</text>
+            </g>
+            <g class="astro-ring-inner">
+              <circle cx="160" cy="160" r="94" fill="none" stroke="rgba(207,169,98,0.24)" stroke-width="1" stroke-dasharray="2 5" />
+              <text
+                v-for="(tg, ti) in ['☰','☱','☲','☳','☴','☵','☶','☷']"
+                :key="tg"
+                :x="160 + 106 * Math.cos(((ti * 45 - 90) * Math.PI) / 180)"
+                :y="160 + 106 * Math.sin(((ti * 45 - 90) * Math.PI) / 180) + 4"
+                text-anchor="middle"
+                class="ast-tri"
+              >{{ tg }}</text>
+            </g>
+          </svg>
           <div class="hero-head-row">
             <div class="hero-kicker-group">
               <span class="hero-kicker">今日运势 · {{ daily.date }} {{ daily.weekday }}</span>
@@ -694,10 +725,10 @@ onMounted(() => {
           <!-- 3D Parallax Orbital Score Ring + Daily Ten-God Archetype -->
           <AtroposCard
             :disabled="motionLevel === 'minimal'"
-            :holo="motionLevel === 'rich'"
-            :rotate-x-max="6"
-            :rotate-y-max="6"
-            :active-offset="14"
+            :holo="motionLevel !== 'minimal'"
+            :rotate-x-max="11"
+            :rotate-y-max="11"
+            :active-offset="28"
             class="hero-atropos-wrap"
           >
           <div class="orbital-hero">
@@ -957,6 +988,49 @@ onMounted(() => {
 .hero-panel-vfx {
   position: relative;
   overflow: hidden;
+}
+
+.hero-astrolabe-watermark {
+  position: absolute;
+  right: -52px;
+  top: -38px;
+  width: 310px;
+  height: 310px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.85;
+}
+
+.astro-ring-outer {
+  transform-origin: 160px 160px;
+  animation: spin-slow 72s linear infinite;
+}
+
+.astro-ring-inner {
+  transform-origin: 160px 160px;
+  animation: spin-slow 46s linear infinite reverse;
+}
+
+.ast-glyph {
+  font-family: var(--font-serif);
+  font-size: 10px;
+  fill: rgba(207, 169, 98, 0.52);
+  font-weight: 700;
+}
+
+.ast-tri {
+  font-size: 11px;
+  fill: rgba(40, 134, 124, 0.48);
+}
+
+.vp-col {
+  transition: transform 0.22s var(--ease-spring), box-shadow 0.22s ease, border-color 0.2s ease;
+}
+
+.vp-col:hover {
+  transform: translateY(-4px) scale(1.03);
+  border-color: rgba(207, 169, 98, 0.65);
+  box-shadow: 0 10px 22px rgba(20, 73, 68, 0.14), 0 0 12px rgba(207, 169, 98, 0.18);
 }
 
 .hero-kicker-group {

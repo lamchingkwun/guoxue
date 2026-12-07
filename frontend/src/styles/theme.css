@@ -1,10 +1,10 @@
 :root {
-  --bg-canvas: #f7f6f2;
-  --bg-sidebar: #f1efe8;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f5f3ec;
-  --bg-hover: #eae7dd;
-  --topbar-bg: rgba(247, 246, 242, 0.88);
+  --bg-canvas: rgba(247, 246, 242, 0.62);
+  --bg-sidebar: rgba(242, 240, 233, 0.76);
+  --bg-surface: rgba(255, 255, 255, 0.80);
+  --bg-subtle: rgba(245, 243, 236, 0.72);
+  --bg-hover: rgba(234, 231, 221, 0.78);
+  --topbar-bg: rgba(250, 249, 245, 0.72);
 
   /* Traditional Mineral Pigment Wu Xing Tokens (Light) */
   --wx-wood-fg: #1f7a5a;
@@ -80,12 +80,12 @@
    ========================================================================== */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #101514;
-  --bg-sidebar: #0c100f;
-  --bg-surface: #171f1d;
-  --bg-subtle: #1e2826;
-  --bg-hover: #263330;
-  --topbar-bg: rgba(16, 21, 20, 0.9);
+  --bg-canvas: rgba(14, 21, 20, 0.62);
+  --bg-sidebar: rgba(11, 17, 16, 0.76);
+  --bg-surface: rgba(20, 30, 28, 0.76);
+  --bg-subtle: rgba(27, 39, 37, 0.74);
+  --bg-hover: rgba(38, 53, 50, 0.80);
+  --topbar-bg: rgba(14, 21, 20, 0.72);
 
   /* Luminous Mineral Pigment Wu Xing Tokens (Dark) */
   --wx-wood-fg: #6cd4a8;
@@ -263,10 +263,7 @@ body,
   height: 100%;
   max-width: 100%;
   overflow-x: hidden;
-  background:
-    radial-gradient(circle at 12% 10%, rgba(27, 99, 92, 0.035) 0%, transparent 45%),
-    radial-gradient(circle at 88% 85%, rgba(168, 125, 57, 0.04) 0%, transparent 45%),
-    var(--bg-canvas);
+  background: transparent;
   color: var(--ink-900);
   font-family: var(--font-sans);
   font-size: 14.5px;
@@ -274,7 +271,7 @@ body,
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   text-rendering: optimizeLegibility;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: color 0.2s ease;
 }
 
 ::selection {
@@ -482,4 +479,87 @@ select:focus-visible {
 
 html[data-motion="minimal"] .vfx-gilt-pill {
   animation: none;
+}
+
+/* Global Frosted Glass Depth & Inspira-style Shimmer Primary CTAs */
+.panel-card,
+.hero-panel,
+.companion-card,
+.lucky-card,
+.command-bar,
+.home-guide,
+.prompt-card,
+.prof-card,
+.composer-shell,
+.workflow-box,
+.rep-toolbar-card,
+.ask-card,
+.draw-stage {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.btn-solid,
+.btn-primary,
+.btn-draw-primary {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.16s var(--ease-spring), box-shadow 0.2s ease, background 0.16s ease;
+}
+
+.btn-solid::after,
+.btn-primary::after,
+.btn-draw-primary::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -130%;
+  width: 68%;
+  height: 100%;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(236, 214, 152, 0.34) 48%,
+    rgba(255, 255, 255, 0.44) 54%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  animation: cta-shimmer 5.2s ease-in-out infinite;
+}
+
+@keyframes cta-shimmer {
+  0%, 58% { left: -130%; }
+  88%, 100% { left: 165%; }
+}
+
+.btn-solid:hover:not(:disabled),
+.btn-primary:hover:not(:disabled),
+.btn-draw-primary:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 8px 22px rgba(20, 73, 68, 0.26), 0 0 14px rgba(207, 169, 98, 0.22);
+}
+
+.btn-solid:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-draw-primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+html[data-motion="minimal"] .btn-solid::after,
+html[data-motion="minimal"] .btn-primary::after,
+html[data-motion="minimal"] .btn-draw-primary::after {
+  display: none;
+}
+
+/* Luminous Modal & Drawer surfaces stay solid enough for readability */
+.modal-box,
+.editor-modal,
+.guide-modal,
+.share-dialog,
+.drawer-panel,
+.cp-dropdown {
+  background: var(--bg-surface);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
 }
