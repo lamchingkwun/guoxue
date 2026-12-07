@@ -14,6 +14,7 @@ import GlobalCosmosBackdrop from './components/vfx/GlobalCosmosBackdrop.vue';
 import GlobalClickSpark from './components/vfx/GlobalClickSpark.vue';
 import CelestialOrbWebGL from './components/vfx/CelestialOrbWebGL.vue';
 import { startSiteSpotlightTour } from './utils/vfx/siteTour.js';
+import { playBambooClick } from './utils/vfx/soundscape.js';
 import { AI_EMOTION_SHUTTERS } from './utils/psychology.js';
 import ChatRichCard from './components/chat/ChatRichCard.vue';
 
@@ -221,10 +222,13 @@ const PERSONA_OPTIONS = [
   { key: 'advisor', label: '行动顾问', tip: '结论先行 + 清晰可执行清单' },
 ];
 
-const STUDIO_ITEMS = [
+const CORE_STUDIO_ITEMS = [
   { key: 'daily', title: '今日运势' },
   { key: 'natal', title: '三盘对照' },
   { key: 'report', title: '全景报告' },
+];
+
+const ADV_STUDIO_ITEMS = [
   { key: 'fortune', title: '大运行运' },
   { key: 'synastry', title: '双人合盘' },
   { key: 'almanac', title: '黄历择日' },
@@ -442,6 +446,7 @@ watch(
 );
 
 function onStudioNavClick(viewKey) {
+  playBambooClick(2);
   activeView.value = viewKey;
   mobileDrawerOpen.value = false;
   if (typeof window !== 'undefined' && window.innerWidth <= 900) {
@@ -814,21 +819,42 @@ function onDrawerLinkClick(e) {
     <!-- Mobile Drawer Scrim -->
     <div v-if="mobileDrawerOpen" class="mobile-scrim" @click="mobileDrawerOpen = false" />
 
-    <!-- Left Navigation & Conversation Sidebar (Collapsible / Mobile Drawer) -->
+    <!-- Left Navigation & Conversation Sidebar (Icon Mini-Rail when Collapsed / Drawer on Mobile) -->
     <aside class="sidebar" :class="{ collapsed: sidebarCollapsed, 'mobile-open': mobileDrawerOpen }">
       <div class="sidebar-top">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 3a4.5 4.5 0 0 1 0 9 4.5 4.5 0 0 0 0 9" />
-              <circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
-              <circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none" />
+        <div class="brand-header-row">
+          <div class="brand" :title="sidebarCollapsed ? '国学命理' : undefined" @click="sidebarCollapsed && (sidebarCollapsed = false)">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 3a4.5 4.5 0 0 1 0 9 4.5 4.5 0 0 0 0 9" />
+                <circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
+                <circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="brand-name">国学命理</span>
+          </div>
+          <button
+            type="button"
+            class="sidebar-rail-toggle"
+            :title="sidebarCollapsed ? '展开侧边栏' : '收起为图标栏'"
+            :aria-label="sidebarCollapsed ? '展开侧边栏' : '收起为图标栏'"
+            @click="toggleSidebarOrMobile"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              :style="{ transform: sidebarCollapsed ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease' }"
+            >
+              <path d="M15 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-          </span>
-          <span class="brand-name">国学命理</span>
+          </button>
         </div>
-        <button class="new-chat-btn" @click="store.createNewChat()">
+        <button class="new-chat-btn" title="开启新对话" @click="store.createNewChat()">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M12 5v14M5 12h14" stroke-linecap="round" />
           </svg>
@@ -837,15 +863,17 @@ function onDrawerLinkClick(e) {
       </div>
 
       <div class="sidebar-scroll">
-        <!-- Interactive Domain Studios (with motion-v Spring Active Pill) -->
+        <!-- Interactive Domain Studios (Grouped into Core vs Advanced for New-User Clarity) -->
         <LayoutGroup id="sidebar-studios">
-        <nav class="side-group" aria-label="交互工作台" data-tour="sidebar-studios">
-          <div class="group-title">工作台</div>
+        <nav class="side-group" aria-label="核心推演" data-tour="sidebar-studios">
+          <div class="group-title">核心推演</div>
           <button
-            v-for="item in STUDIO_ITEMS"
+            v-for="item in CORE_STUDIO_ITEMS"
             :key="item.key"
             class="side-btn"
             :class="{ active: activeView === item.key }"
+            :title="item.title"
+            :aria-label="item.title"
             @click="onStudioNavClick(item.key)"
           >
             <Motion
@@ -863,11 +891,34 @@ function onDrawerLinkClick(e) {
               <circle cx="12" cy="12" r="8.5" />
               <path d="M12 3.5v17M3.5 12h17" />
             </svg>
-            <svg v-else-if="item.key === 'report'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+            <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
               <path d="M6 3.5h9l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" />
               <path d="M14.5 3.5V8H19M8.5 12.5h7M8.5 16h5" stroke-linecap="round" />
             </svg>
-            <svg v-else-if="item.key === 'fortune'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+            <span>{{ item.title }}</span>
+            <span v-if="item.key === 'report' && savedReports.length > 0" class="badge-num">{{ savedReports.length }}</span>
+          </button>
+        </nav>
+
+        <nav class="side-group" aria-label="进阶工具">
+          <div class="group-title">进阶工具</div>
+          <button
+            v-for="item in ADV_STUDIO_ITEMS"
+            :key="item.key"
+            class="side-btn"
+            :class="{ active: activeView === item.key }"
+            :title="item.title"
+            :aria-label="item.title"
+            @click="onStudioNavClick(item.key)"
+          >
+            <Motion
+              v-if="activeView === item.key"
+              as="span"
+              layout-id="sidebar-active-pill"
+              class="nav-spring-pill"
+              :transition="{ type: 'spring', stiffness: 460, damping: 35 }"
+            />
+            <svg v-if="item.key === 'fortune'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
               <path d="M4 16l5-5 4 4 7-7" stroke-linecap="round" stroke-linejoin="round" />
               <path d="M15 8h5v5" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
@@ -884,7 +935,6 @@ function onDrawerLinkClick(e) {
               <path d="M12 8.5l1.4 2.8 2.8.7-2.1 2 .5 2.9-2.6-1.4-2.6 1.4.5-2.9-2.1-2 2.8-.7z" stroke-linejoin="round" />
             </svg>
             <span>{{ item.title }}</span>
-            <span v-if="item.key === 'report' && savedReports.length > 0" class="badge-num">{{ savedReports.length }}</span>
           </button>
         </nav>
 
@@ -894,6 +944,8 @@ function onDrawerLinkClick(e) {
           <button
             class="side-btn"
             :class="{ active: activeView === 'profile' }"
+            title="个人中心"
+            aria-label="个人中心"
             @click="onStudioNavClick('profile')"
           >
             <Motion
@@ -903,7 +955,7 @@ function onDrawerLinkClick(e) {
               class="nav-spring-pill"
               :transition="{ type: 'spring', stiffness: 460, damping: 35 }"
             />
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
               <circle cx="12" cy="8.5" r="3.5" />
               <path d="M5.5 19.5c1.2-3.2 3.8-4.8 6.5-4.8s5.3 1.6 6.5 4.8" stroke-linecap="round" />
             </svg>
@@ -913,6 +965,8 @@ function onDrawerLinkClick(e) {
           <button
             class="side-btn"
             :class="{ active: activeView === 'knowledge' }"
+            title="典籍知识库"
+            aria-label="典籍知识库"
             @click="onStudioNavClick('knowledge')"
           >
             <Motion
@@ -922,7 +976,7 @@ function onDrawerLinkClick(e) {
               class="nav-spring-pill"
               :transition="{ type: 'spring', stiffness: 460, damping: 35 }"
             />
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
               <path d="M5 4.5h11a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 0 5 22V4.5z" />
               <path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H18.5" />
             </svg>
@@ -932,8 +986,8 @@ function onDrawerLinkClick(e) {
         </div>
         </LayoutGroup>
 
-        <!-- Recent Conversations -->
-        <div v-if="conversations.length" class="side-group">
+        <!-- Recent Conversations (Hidden cleanly in Icon Mini-Rail mode) -->
+        <div v-if="conversations.length" class="side-group chat-history-group">
           <div class="group-title">最近对话</div>
           <div
             v-for="chat in conversations"
@@ -958,18 +1012,26 @@ function onDrawerLinkClick(e) {
       </div>
 
       <div class="sidebar-bottom">
-        <button class="side-btn" @click="store.toggleTheme()">
-          <svg v-if="theme === 'dark'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7">
+        <button
+          class="side-btn"
+          :title="theme === 'dark' ? '切换日间模式' : '切换玄夜模式'"
+          @click="store.toggleTheme()"
+        >
+          <svg v-if="theme === 'dark'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
             <circle cx="12" cy="12" r="4.2" />
             <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6l-1.5 1.5M7.1 16.9l-1.5 1.5" stroke-linecap="round" />
           </svg>
-          <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7">
+          <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
             <path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z" stroke-linejoin="round" />
           </svg>
           <span>{{ theme === 'dark' ? '切换日间模式' : '切换玄夜模式' }}</span>
         </button>
-        <button class="side-btn" @click="showSettingsModal = true; mobileDrawerOpen = false">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
+        <button
+          class="side-btn"
+          title="偏好与模型"
+          @click="showSettingsModal = true; mobileDrawerOpen = false"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
@@ -984,36 +1046,22 @@ function onDrawerLinkClick(e) {
         <div class="topbar-left">
           <button
             type="button"
-            class="sidebar-toggle-circle"
-            :title="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
-            @click="toggleSidebarOrMobile"
+            class="mobile-menu-btn"
+            title="打开菜单"
+            aria-label="打开菜单"
+            @click="mobileDrawerOpen = !mobileDrawerOpen"
           >
-            <svg
-              viewBox="0 0 24 24"
-              width="15"
-              height="15"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.9"
-              :style="{ transform: sidebarCollapsed ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease' }"
-            >
-              <path d="M14.5 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
             </svg>
           </button>
           <h1 class="topbar-title">{{ topbarTitle }}</h1>
-          <button v-if="activeView !== 'chat'" type="button" class="back-chat-pill" @click="activeView = 'chat'">
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.8A8 8 0 1 1 21 12z" stroke-linejoin="round" />
-            </svg>
-            <span>AI 对话</span>
-          </button>
         </div>
         <div class="topbar-right" data-tour="topbar-controls">
           <span v-if="backendWarming" class="warming-pill" role="status">
             <span class="wp-dot" />
-            <span>星象引擎唤醒中… 首次约 15 秒</span>
+            <span>星象引擎同步中…</span>
           </span>
-          <span class="notice-pill">民俗文化学习与自我反思 · 非科学预测</span>
           <button
             type="button"
             class="cmd-trigger-pill"
@@ -1024,19 +1072,20 @@ function onDrawerLinkClick(e) {
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-3.6-3.6" stroke-linecap="round" />
             </svg>
-            <span>天枢快搜</span>
+            <span>快搜</span>
             <kbd>⌘K</kbd>
           </button>
           <button
             type="button"
             class="theme-toggle-btn"
             :class="{ 'sound-on': soundEnabled }"
-            :title="soundEnabled ? '关闭东方声景（古琴/磬音）' : '开启东方声景（翻牌/摇签/磬音）'"
+            :title="soundEnabled ? '关闭东方禅意声景（古琴/清风/磬音）' : '开启东方禅意声景（古琴/清风/磬音）'"
             @click="store.toggleSound()"
           >
-            <svg v-if="soundEnabled" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M11 5L6 9H3v6h3l5 4V5z" stroke-linejoin="round" />
-              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" stroke-linecap="round" />
+            <svg v-if="soundEnabled" class="sound-eq-svg" viewBox="0 0 16 14" width="15" height="14" aria-hidden="true">
+              <rect class="eq-bar eq-b1" x="1.5" y="4" width="2.8" height="9" rx="1.4" />
+              <rect class="eq-bar eq-b2" x="6.6" y="1" width="2.8" height="12" rx="1.4" />
+              <rect class="eq-bar eq-b3" x="11.7" y="3" width="2.8" height="10" rx="1.4" />
             </svg>
             <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M11 5L6 9H3v6h3l5 4V5z" stroke-linejoin="round" />
@@ -1046,8 +1095,9 @@ function onDrawerLinkClick(e) {
           </button>
           <button
             type="button"
-            class="theme-toggle-btn"
-            title="查看全站三步上手教程与八大模块使用说明"
+            class="theme-toggle-btn icon-only-btn"
+            title="使用指南与三步上手"
+            aria-label="使用指南"
             @click="store.openGuideModal()"
           >
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -1055,7 +1105,6 @@ function onDrawerLinkClick(e) {
               <path d="M9.6 9.3a2.6 2.6 0 0 1 4.8 1.3c0 1.7-2.4 2.1-2.4 3.4" stroke-linecap="round" />
               <circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none" />
             </svg>
-            <span>使用指南</span>
           </button>
           <button
             type="button"
@@ -2107,22 +2156,85 @@ function onDrawerLinkClick(e) {
   overflow: hidden;
 }
 
+/* Icon-Only Mini-Rail when Collapsed on Desktop (68px sleek icon column!) */
 .sidebar.collapsed {
-  width: 0;
-  padding-left: 0;
-  padding-right: 0;
-  border-right-color: transparent;
-  opacity: 0;
-  pointer-events: none;
+  width: 68px;
+  padding: 14px 10px;
+  opacity: 1;
+  pointer-events: auto;
 }
 
-.sidebar-toggle-circle {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
+.brand-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sidebar.collapsed .brand-header-row {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sidebar.collapsed .brand {
+  padding: 0;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.sidebar.collapsed .brand-name,
+.sidebar.collapsed .group-title,
+.sidebar.collapsed .badge-num,
+.sidebar.collapsed .new-chat-btn > span,
+.sidebar.collapsed .side-btn > span:not(.nav-spring-pill),
+.sidebar.collapsed .chat-history-group {
+  display: none;
+}
+
+.sidebar.collapsed .new-chat-btn {
+  width: 44px;
+  height: 38px;
+  margin: 0 auto;
+  padding: 0;
+}
+
+.sidebar.collapsed .sidebar-scroll {
+  gap: 10px;
+  align-items: center;
+}
+
+.sidebar.collapsed .side-group {
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+
+.sidebar.collapsed .side-group + .side-group {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.sidebar.collapsed .side-btn {
+  width: 44px;
+  height: 38px;
+  padding: 0;
+  justify-content: center;
+}
+
+.sidebar.collapsed .sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.sidebar-rail-toggle {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
-  color: var(--ink-700);
+  color: var(--ink-600);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2131,10 +2243,62 @@ function onDrawerLinkClick(e) {
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
-.sidebar-toggle-circle:hover {
+.sidebar-rail-toggle:hover {
   border-color: var(--jade-700);
-  color: var(--jade-900);
+  color: var(--jade-950);
   background: var(--jade-50);
+}
+
+.mobile-menu-btn {
+  display: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.icon-only-btn {
+  padding: 6px;
+  width: 32px;
+  height: 32px;
+  justify-content: center;
+}
+
+/* Live Soundscape Equalizer Bars (SVG for crisp cross-viewport visibility) */
+.sound-eq-svg {
+  display: inline-block;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.eq-bar {
+  fill: var(--gold-500);
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: eqBounce 0.9s ease-in-out infinite;
+}
+
+.eq-b1 {
+  animation-delay: 0s;
+}
+
+.eq-b2 {
+  animation-delay: 0.22s;
+}
+
+.eq-b3 {
+  animation-delay: 0.44s;
+}
+
+@keyframes eqBounce {
+  0%, 100% { transform: scaleY(0.42); }
+  50% { transform: scaleY(1); }
 }
 
 .chat-view-col {
@@ -3910,6 +4074,12 @@ function onDrawerLinkClick(e) {
     background: rgba(15, 35, 32, 0.36);
     z-index: 65;
   }
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+  .sidebar-rail-toggle {
+    display: none;
+  }
   .sidebar {
     position: fixed;
     top: 0;
@@ -3926,6 +4096,24 @@ function onDrawerLinkClick(e) {
     padding: 14px 12px;
     opacity: 1;
     pointer-events: auto;
+  }
+  .sidebar.collapsed .brand-header-row {
+    flex-direction: row;
+  }
+  .sidebar.collapsed .brand-name,
+  .sidebar.collapsed .group-title,
+  .sidebar.collapsed .badge-num,
+  .sidebar.collapsed .new-chat-btn > span,
+  .sidebar.collapsed .side-btn > span:not(.nav-spring-pill),
+  .sidebar.collapsed .chat-history-group {
+    display: revert;
+  }
+  .sidebar.collapsed .new-chat-btn,
+  .sidebar.collapsed .side-btn {
+    width: 100%;
+    height: auto;
+    padding: 8px 10px;
+    justify-content: flex-start;
   }
   .sidebar.mobile-open {
     transform: translateX(0);

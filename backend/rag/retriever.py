@@ -15,20 +15,14 @@ from __future__ import annotations
 import json
 import pickle
 import re
+import threading
 from pathlib import Path
 from typing import Any
-
-import jieba
-import numpy as np
-from rank_bm25 import BM25Okapi
-from sklearn.decomposition import TruncatedSVD
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.preprocessing import normalize
 
 from backend.ontology.schemas import CitationChunk, KnowledgeSystem
 from backend.rag.chunker import load_all_chunks
 
-# Domain dictionary injected into jieba so classical terms stay intact
+# Domain dictionary injected lazily into jieba on first retrieval so Render boots in <2s
 _DOMAIN_TERMS = [
     "穷通宝典", "三命通会", "滴天髓", "渊海子平", "子平真诠", "千里命稿",
     "协纪辨方书", "神峰通考", "果老星宗", "调候用神", "喜用神", "日主强弱",
@@ -41,8 +35,22 @@ _DOMAIN_TERMS = [
     "大阿卡纳", "小阿卡纳", "正逆位", "白羊座", "金牛座", "双子座", "巨蟹座",
     "狮子座", "处女座", "天秤座", "天蝎座", "射手座", "摩羯座", "水瓶座", "双鱼座",
 ]
-for _term in _DOMAIN_TERMS:
-    jieba.add_word(_term)
+_JIEBA_READY = False
+_JIEBA_LOCK = threading.Lock()
+
+
+def _get_jieba() -> Any:
+    global _JIEBA_READY
+    import jieba  # Lazy import: avoids loading 350k dict at ASGI port-bind time
+
+    if not _JIEBA_READY:
+        with _JIEBA_LOCK:
+            if not _JIEBA_READY:
+                for _term in _DOMAIN_TERMS:
+                    jieba.add_word(_term)
+                _JIEBA_READY = True
+    return jieba
+
 
 _STOPWORDS = {
     "的", "了", "在", "是", "我", "有", "和", "就", "不", "人", "都", "一", "一个",
@@ -55,7 +63,8 @@ def tokenize_zh(text: str) -> list[str]:
     cleaned = re.sub(r"[^\u4e00-\u9fa5A-Za-z0-9]+", " ", text or "").strip()
     if not cleaned:
         return []
-    tokens = [t.strip().lower() for t in jieba.cut_for_search(cleaned)]
+    jb = _get_jieba()
+    tokens = [t.strip().lower() for t in jb.cut_for_search(cleaned)]
     return [t for t in tokens if len(t) >= 1 and t not in _STOPWORDS and not t.isspace()]
 
 
@@ -63,6 +72,12 @@ class _SystemIndex:
     """Single-system isolated BM25 + dense semantic index."""
 
     def __init__(self, system: KnowledgeSystem, chunks: list[dict[str, Any]]) -> None:
+        import numpy as np
+        from rank_bm25 import BM25Okapi
+        from sklearn.decomposition import TruncatedSVD
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.preprocessing import normalize
+
         self.system = system
         self.chunks = chunks
         self.corpus_texts = [
@@ -82,7 +97,7 @@ class _SystemIndex:
         if self.corpus_texts:
             tfidf = self.vectorizer.fit_transform(self.corpus_texts)
             n_comp = min(128, max(2, min(tfidf.shape[0] - 1, tfidf.shape[1] - 1)))
-            self.svd: TruncatedSVD | None = TruncatedSVD(n_components=n_comp, random_state=42)
+            self.svd: Any = TruncatedSVD(n_components=n_comp, random_state=42)
             dense = self.svd.fit_transform(tfidf)
             self.dense_matrix = normalize(dense).astype(np.float32)
             self.tfidf_matrix = tfidf
@@ -99,6 +114,9 @@ class _SystemIndex:
         min_bm25: float = 1.8,
         min_semantic: float = 0.22,
     ) -> dict[str, Any]:
+        import numpy as np
+        from sklearn.preprocessing import normalize
+
         if not self.chunks or self.bm25 is None:
             return {"chunks": [], "insufficient_evidence": True, "max_bm25": 0.0, "max_semantic": 0.0}
 
@@ -192,7 +210,7 @@ class _SystemIndex:
 
 
 class HybridKnowledgeBase:
-    """Manages isolated per-system hybrid indices with disk persistence."""
+    """Manages isolated per-system hybrid indices with lazy startup & disk persistence."""
 
     INDEX_FILENAME = "hybrid_index_v1.pkl"
     MANIFEST_FILENAME = "chunks_manifest.json"
@@ -200,31 +218,69 @@ class HybridKnowledgeBase:
     def __init__(self, knowledge_dir: Path, index_dir: Path) -> None:
         self.knowledge_dir = Path(knowledge_dir)
         self.index_dir = Path(index_dir)
-        self.indices: dict[KnowledgeSystem, _SystemIndex] = {}
-        self.chunk_lookup: dict[str, dict[str, Any]] = {}
-        self._load_or_build()
+        self._indices: dict[KnowledgeSystem, _SystemIndex] = {}
+        self._chunk_lookup: dict[str, dict[str, Any]] = {}
+        self._loaded = False
+        self._lock = threading.Lock()
+        self._manifest_counts: dict[str, int] | None = self._read_manifest_counts()
+
+    def _read_manifest_counts(self) -> dict[str, int] | None:
+        manifest_path = self.index_dir / self.MANIFEST_FILENAME
+        if not manifest_path.exists():
+            return None
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            counts = data.get("counts")
+            if isinstance(counts, dict) and counts:
+                return {str(k): int(v) for k, v in counts.items()}
+        except Exception:
+            return None
+        return None
+
+    def ensure_loaded(self) -> None:
+        if self._loaded:
+            return
+        with self._lock:
+            if not self._loaded:
+                self._load_or_build()
+                self._loaded = True
+
+    @property
+    def indices(self) -> dict[KnowledgeSystem, _SystemIndex]:
+        self.ensure_loaded()
+        return self._indices
+
+    @property
+    def chunk_lookup(self) -> dict[str, dict[str, Any]]:
+        self.ensure_loaded()
+        return self._chunk_lookup
 
     def build_and_save(self) -> dict[str, int]:
         by_system = load_all_chunks(self.knowledge_dir)
-        self.indices = {}
-        self.chunk_lookup = {}
+        new_indices: dict[KnowledgeSystem, _SystemIndex] = {}
+        new_lookup: dict[str, dict[str, Any]] = {}
         stats: dict[str, int] = {}
 
         for system, chunks in by_system.items():
-            self.indices[system] = _SystemIndex(system, chunks)
+            new_indices[system] = _SystemIndex(system, chunks)
             stats[system.value] = len(chunks)
             for c in chunks:
-                self.chunk_lookup[c["chunk_id"]] = c
+                new_lookup[c["chunk_id"]] = c
+
+        self._indices = new_indices
+        self._chunk_lookup = new_lookup
+        self._manifest_counts = stats
+        self._loaded = True
 
         self.index_dir.mkdir(parents=True, exist_ok=True)
         with (self.index_dir / self.INDEX_FILENAME).open("wb") as f:
-            pickle.dump({"indices": self.indices, "chunk_lookup": self.chunk_lookup}, f)
+            pickle.dump({"indices": self._indices, "chunk_lookup": self._chunk_lookup}, f)
         (self.index_dir / self.MANIFEST_FILENAME).write_text(
             json.dumps(
                 {
                     "counts": stats,
                     "total_chunks": sum(stats.values()),
-                    "sample_ids": list(self.chunk_lookup.keys())[:20],
+                    "sample_ids": list(self._chunk_lookup.keys())[:20],
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -239,8 +295,9 @@ class HybridKnowledgeBase:
             try:
                 with pkl_path.open("rb") as f:
                     data = pickle.load(f)
-                self.indices = data["indices"]
-                self.chunk_lookup = data["chunk_lookup"]
+                self._indices = data["indices"]
+                self._chunk_lookup = data["chunk_lookup"]
+                self._manifest_counts = {sys_key.value: len(idx.chunks) for sys_key, idx in self._indices.items()}
                 return
             except Exception:
                 pass
@@ -253,7 +310,8 @@ class HybridKnowledgeBase:
         query: str,
         top_k: int = 5,
     ) -> dict[str, Any]:
-        idx = self.indices.get(system)
+        self.ensure_loaded()
+        idx = self._indices.get(system)
         if idx is None:
             return {
                 "system": system.value,
@@ -266,7 +324,13 @@ class HybridKnowledgeBase:
         return {"system": system.value, **res}
 
     def get_chunk(self, chunk_id: str) -> dict[str, Any] | None:
-        return self.chunk_lookup.get(chunk_id)
+        self.ensure_loaded()
+        return self._chunk_lookup.get(chunk_id)
 
     def stats(self) -> dict[str, int]:
-        return {sys_key.value: len(idx.chunks) for sys_key, idx in self.indices.items()}
+        if self._loaded:
+            return {sys_key.value: len(idx.chunks) for sys_key, idx in self._indices.items()}
+        if self._manifest_counts is not None:
+            return dict(self._manifest_counts)
+        self.ensure_loaded()
+        return {sys_key.value: len(idx.chunks) for sys_key, idx in self._indices.items()}

@@ -552,10 +552,10 @@ onBeforeUnmount(teardown);
       </button>
     </div>
 
-    <div class="arm-wx-readout">
+    <p class="arm-wx-caption">
       <strong :style="{ color: activeNote.color }">{{ activeNote.name }}</strong>
-      <span>{{ activeNote.tip }}</span>
-    </div>
+      <span> · {{ activeNote.tip }}</span>
+    </p>
   </div>
 </template>
 
@@ -690,22 +690,18 @@ onBeforeUnmount(teardown);
   border-radius: 50%;
 }
 
-.arm-wx-readout {
+.arm-wx-caption {
+  margin: 0;
   width: 100%;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
+  padding: 2px 6px;
   font-size: 12px;
-  line-height: 1.55;
-  color: var(--ink-700);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
+  line-height: 1.5;
+  color: var(--ink-500);
+  text-align: center;
 }
 
-.arm-wx-readout strong {
-  font-size: 12.5px;
+.arm-wx-caption strong {
+  font-size: 12px;
+  font-weight: 600;
 }
 </style>

@@ -1,0 +1,18 @@
+name: Keep Render Backend Warm
+
+on:
+  schedule:
+    # Ping every 10 minutes so Render Free tier stays warm during daytime and avoids 30s cold starts
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render health endpoint
+        run: |
+          curl -fsS --retry 2 --max-time 50 "https://guoxue-suanmin-agent.onrender.com/api/health" || true

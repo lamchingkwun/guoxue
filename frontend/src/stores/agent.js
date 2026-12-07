@@ -258,7 +258,6 @@ export const useAgentStore = defineStore('agent', () => {
   }, { immediate: true });
 
   watch(soundEnabled, (v) => {
-    setSoundEnabled(v);
     try {
       localStorage.setItem(STORAGE_KEY_SOUND, v ? '1' : '0');
     } catch {
@@ -268,10 +267,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   function toggleSound() {
     soundEnabled.value = !soundEnabled.value;
-    if (soundEnabled.value) {
-      setSoundEnabled(true);
-      playGuqinPluck(4);
-    }
+    setSoundEnabled(soundEnabled.value, { fromUserGesture: true });
   }
 
   const mockDb = ref({
@@ -372,20 +368,12 @@ export const useAgentStore = defineStore('agent', () => {
     if (typeof window !== 'undefined') {
       warmTimer = setTimeout(() => {
         if (!backendReady.value) backendWarming.value = true;
-      }, 1600);
+      }, 2200);
     }
 
-    await refreshHealth();
-    if (!health.value && typeof window !== 'undefined') {
-      // One graceful retry when remote Render free container is waking from sleep
-      await new Promise((resolve) => setTimeout(resolve, 2600));
-      await refreshHealth();
-    }
-    if (warmTimer) clearTimeout(warmTimer);
-    backendWarming.value = false;
-    backendReady.value = Boolean(health.value);
-
-    await Promise.all([
+    // Fire ALL bootstrap fetches concurrently — never block daily/app hydration behind health sleep
+    await Promise.allSettled([
+      refreshHealth(),
       refreshMockDb(),
       refreshProviders(),
       refreshKbCount(),
@@ -395,6 +383,25 @@ export const useAgentStore = defineStore('agent', () => {
       refreshAppData(),
       loadAppConversations(),
     ]);
+
+    if (!health.value && typeof window !== 'undefined') {
+      // Background gentle retry when Render free container is waking up
+      setTimeout(async () => {
+        await refreshHealth();
+        if (health.value) {
+          backendWarming.value = false;
+          backendReady.value = true;
+          await Promise.allSettled([refreshAppData(), refreshSolarTerm(), refreshKbCount(), refreshProviders()]);
+        } else {
+          backendWarming.value = false;
+        }
+      }, 3200);
+    }
+    if (warmTimer) clearTimeout(warmTimer);
+    if (health.value) {
+      backendWarming.value = false;
+      backendReady.value = true;
+    }
 
     // Auto-restore browser durable vault if backend (e.g. Render Free container) was reset on redeploy
     await rehydrateFromVaultIfNeeded();

@@ -260,6 +260,12 @@ class KnowledgeSearchRequest(BaseModel):
     top_k: int = 5
 
 
+@app.on_event("startup")
+async def _background_warm_kb() -> None:
+    """Warm HybridKnowledgeBase in a background thread AFTER port binding so Render boots in ~2s."""
+    asyncio.create_task(asyncio.to_thread(kb.ensure_loaded))
+
+
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     return {

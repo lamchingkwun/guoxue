@@ -41,7 +41,88 @@ const switchingDate = ref(false);
 const daily = ref(null);
 const weekly = ref(null);
 const dailyCache = new Map();
+const DAILY_SWR_KEY = 'suanmin_daily_swr_v1';
 let fetchSeq = 0;
+const isPreviewFallback = ref(false);
+
+function loadSwrDaily(dateStr) {
+  try {
+    const raw = localStorage.getItem(DAILY_SWR_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.date === dateStr && parsed.score) return parsed;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function saveSwrDaily(data) {
+  if (!data || !data.date || data._isPreview) return;
+  try {
+    localStorage.setItem(DAILY_SWR_KEY, JSON.stringify(data));
+  } catch {
+    /* ignore */
+  }
+}
+
+function buildInstantDailyPreview(dateStr) {
+  const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const dt = new Date(`${dateStr}T12:00:00`);
+  const weekday = Number.isNaN(dt.getTime()) ? '今日' : wk[dt.getDay()];
+  return {
+    _isPreview: true,
+    date: dateStr,
+    weekday,
+    lunar_label: '历法同步中',
+    day_ganzhi: '乙卯',
+    ten_god: '正印',
+    day_title: '沉淀蓄力日',
+    tagline: '稳住节拍 · 温和推进',
+    score: 78,
+    prev_score: 75,
+    score_factors: ['云端星象引擎正在同步你的实时流日数据'],
+    summary: '正在与云端历法引擎同步今日精准干支与行运相位，先从下方一件 3 分钟微行动开启今日节拍。',
+    suggest: ['梳理今日最重要的 1–2 件核心事项', '留出 15 分钟安静思考或散步空间'],
+    avoid: ['避免在信息不完整时仓促拍板'],
+    active_profile: {
+      is_demo: true,
+      label: '体验命盘 · 预览中',
+      bazi: { year: '戊寅', month: '丁巳', day: '己未', time: '戊辰' },
+      astro_summary: { sun_sign: '金牛座', moon_sign: '天蝎座' },
+    },
+    lucky: {
+      wuxing: '水',
+      color_hex: '#2f6b8f',
+      color_name: '靛青 · 黛蓝',
+      color_tip: '清润定神，有助梳理思绪与保持专注',
+      directions: '喜神西北 · 财神东北',
+      fu_direction: '正北',
+      auspicious_hours: '辰时 / 午时 / 未时',
+    },
+    astro_daily: {
+      sun_sign: '射手座',
+      moon_sign: '行运宫',
+      lunar_phase: { name: '月相同步中', note: '云端实时星历即将载入' },
+      energy_bars: [
+        { label: '行动推进', score: 78 },
+        { label: '沟通灵感', score: 80 },
+        { label: '情绪稳定', score: 76 },
+        { label: '专注深度', score: 82 },
+      ],
+      top_aspects: [],
+    },
+    almanac_brief: {
+      zhixing: '平日',
+      tianshen: { name: '玉堂', type: '黄道', luck: '吉' },
+      chong: { desc: '鸡', sha: '西' },
+      yi: ['规划', '学习', '会友'],
+      ji: ['冲动签约'],
+      pengzu: { gan: '温和守正', zhi: '循序渐进' },
+    },
+    ribbon: [],
+  };
+}
 const showScoreDetail = ref(false);
 const showProfileMenu = ref(false);
 
@@ -261,23 +342,53 @@ async function loadDaily(dateStr = selectedDate.value, forceRefresh = false) {
   const cKey = `${pKey}:${dateStr}`;
   if (!forceRefresh && dailyCache.has(cKey)) {
     daily.value = dailyCache.get(cKey);
+    isPreviewFallback.value = false;
     switchingDate.value = false;
     loading.value = false;
     return;
   }
 
+  // Zero-Wait Instant Hydration: show cached SWR snapshot immediately, or instant preview after 320ms on Render cold start
+  if (!daily.value) {
+    const swr = loadSwrDaily(dateStr);
+    if (swr) {
+      daily.value = swr;
+    }
+  }
+
   const seq = ++fetchSeq;
   if (daily.value) switchingDate.value = true;
   else loading.value = true;
+
+  let previewTimer = null;
+  if (!daily.value && typeof window !== 'undefined') {
+    previewTimer = setTimeout(() => {
+      if (seq === fetchSeq && !daily.value) {
+        daily.value = buildInstantDailyPreview(dateStr);
+        isPreviewFallback.value = true;
+        loading.value = false;
+        switchingDate.value = true;
+      }
+    }, 320);
+  }
+
   try {
     const data = await store.fetchDailyDirect(dateStr);
     if (seq !== fetchSeq) return;
     daily.value = data;
+    isPreviewFallback.value = false;
     dailyCache.set(cKey, data);
+    if (dateStr === todayIso) saveSwrDaily(data);
     if (data?.ribbon?.length) {
       prefetchRibbonDays(data.ribbon);
     }
+  } catch {
+    if (seq === fetchSeq && !daily.value) {
+      daily.value = buildInstantDailyPreview(dateStr);
+      isPreviewFallback.value = true;
+    }
   } finally {
+    if (previewTimer) clearTimeout(previewTimer);
     if (seq === fetchSeq) {
       loading.value = false;
       switchingDate.value = false;
@@ -426,12 +537,11 @@ onMounted(() => {
 <template>
   <div class="daily-page" :class="themeClass">
     <div class="daily-inner">
-      <!-- Compact Top Sanctuary Header Bar (Frees Above-the-Fold Real Estate!) -->
+      <!-- Act 0: Calm Single-Line Context Bar (Zero Clutter + Clear New-User Step 1 CTA!) -->
       <div class="sanctuary-topbar">
         <div class="stb-left">
           <div v-if="solarTerm" class="solar-pill" :title="`下个节气：${solarTerm.next_term}（${solarTerm.next_term_date?.slice(5)}）`">
             <span class="sp-seal">{{ solarTerm.current_term }}</span>
-            <span class="sp-poetry">{{ solarTerm.poetry }}</span>
           </div>
 
           <div v-if="daily" class="stb-profile-wrap">
@@ -481,21 +591,22 @@ onMounted(() => {
               </button>
             </div>
           </div>
+
+          <!-- Clear Step-1 Onboarding CTA for New Visitors on Demo Chart -->
+          <button
+            v-if="daily?.active_profile?.is_demo"
+            type="button"
+            class="new-user-cta"
+            @click="emit('open-natal')"
+          >
+            ✦ 录入我的生辰，解锁专属排盘 →
+          </button>
+          <span v-if="isPreviewFallback" class="sync-hint-chip">实时星历同步中…</span>
         </div>
 
         <div class="stb-right">
-          <button
-            v-if="daily && daily.date === todayIso && !showSealRitual"
-            type="button"
-            class="stb-mini-btn"
-            title="重温今日玉印解封仪式"
-            @click="onReplaySeal"
-          >
-            重温解印
-          </button>
-          <button type="button" class="stb-mini-btn" @click="launchTour">聚光灯导览</button>
           <button type="button" class="stb-mini-btn" @click="store.toggleHomeGuide()">
-            {{ homeGuideCollapsed ? '功能地图 ▾' : '收起地图 ▴' }}
+            {{ homeGuideCollapsed ? '新手地图 ▾' : '收起地图 ▴' }}
           </button>
         </div>
       </div>
@@ -507,10 +618,19 @@ onMounted(() => {
             <span class="hg-badge">新手导览</span>
             <strong>三步上手「国学命理」· 全站功能地图</strong>
           </div>
-          <div class="hg-actions">
-            <button type="button" class="hg-link" @click="store.openGuideModal()">完整教程</button>
-            <button type="button" class="hg-toggle" @click="store.toggleHomeGuide()">收起 ▴</button>
-          </div>
+            <div class="hg-actions">
+              <button
+                v-if="daily && daily.date === todayIso && !showSealRitual"
+                type="button"
+                class="hg-link"
+                @click="onReplaySeal"
+              >
+                重温玉印解封
+              </button>
+              <button type="button" class="hg-link" @click="launchTour">聚光灯导览</button>
+              <button type="button" class="hg-link" @click="store.openGuideModal()">完整教程</button>
+              <button type="button" class="hg-toggle" @click="store.toggleHomeGuide()">收起 ▴</button>
+            </div>
         </div>
         <div class="hg-body">
           <div class="hg-steps">
@@ -647,7 +767,7 @@ onMounted(() => {
               @skip-forever="onSkipSealForever"
             />
 
-            <div v-else class="sanctuary-unsealed">
+            <div v-else class="sanctuary-unsealed focus-hero">
               <div class="hero-head-row">
                 <div class="hero-kicker-group">
                   <span class="hero-kicker">{{ daily.date }} {{ daily.weekday }} · {{ daily.lunar_label }} · 流日 {{ daily.day_ganzhi }}</span>
@@ -655,18 +775,13 @@ onMounted(() => {
                     {{ scoreDelta > 0 ? `较昨日 +${scoreDelta}` : scoreDelta < 0 ? `较昨日 ${scoreDelta}` : '与昨日持平' }}
                   </span>
                 </div>
-                <button type="button" class="factor-toggle" @click="showScoreDetail = !showScoreDetail">
-                  {{ showScoreDetail ? '收起依据' : '评分依据' }}
-                </button>
               </div>
 
-              <!-- Editorial Stance Headline + Vertical Cinnabar Seal + NumberFlow Score Ring -->
+              <!-- Editorial Stance Headline + Vertical Cinnabar Seal + Clickable Score Ring -->
               <div class="sanctuary-title-row">
                 <div class="st-title-block">
                   <div class="st-eyebrow">
-                    <span class="arch-pill">{{ daily.ten_god }}当值</span>
-                    <span class="arch-pill soft">{{ daily.day_title }}</span>
-                    <span class="arch-pill soft">{{ daily.tagline }}</span>
+                    <span class="arch-pill">{{ daily.ten_god }}当值 · {{ daily.day_title }}</span>
                   </div>
                   <div class="st-headline-flex">
                     <h2 class="sanctuary-headline">{{ cbtStance?.stanceTitle || daily.day_title }}</h2>
@@ -683,8 +798,13 @@ onMounted(() => {
                   </p>
                 </div>
 
-                <!-- Apple-grade NumberFlow Energy Ring -->
-                <div class="orbital-gauge compact-gauge">
+                <!-- Clickable Energy Ring (Click to peek score factors — zero extra button clutter!) -->
+                <button
+                  type="button"
+                  class="orbital-gauge compact-gauge gauge-btn"
+                  :title="showScoreDetail ? '收起评分依据' : '点击查看今日能量分依据'"
+                  @click="showScoreDetail = !showScoreDetail"
+                >
                   <svg viewBox="0 0 120 120" width="102" height="102">
                     <circle
                       cx="60"
@@ -717,14 +837,14 @@ onMounted(() => {
                     </strong>
                     <span class="gauge-unit">能量分</span>
                   </div>
-                </div>
+                </button>
               </div>
 
               <div v-if="showScoreDetail && daily.score_factors?.length" class="factors-bar">
                 <span v-for="f in daily.score_factors" :key="f" class="factor-chip">{{ f }}</span>
               </div>
 
-              <!-- CBT Empowering 3-Minute Micro-Action Card -->
+              <!-- ONE Highlighted Daily Micro-Action -->
               <button
                 v-if="cbtStance?.microAction"
                 type="button"
@@ -739,38 +859,15 @@ onMounted(() => {
                 </span>
                 <div class="ma-copy">
                   <div class="ma-head">
-                    <span class="ma-tag">3 分钟微行动锦囊</span>
-                    <span class="ma-status">{{ ritualDay.microActionDone ? '已达成 ✦' : '轻点完成并点亮星宿' }}</span>
+                    <span class="ma-tag">今日 3 分钟微行动</span>
+                    <span class="ma-status">{{ ritualDay.microActionDone ? '已达成 ✦' : '轻点打卡点亮星宿' }}</span>
                   </div>
                   <strong>{{ cbtStance.microAction.title }}</strong>
                   <p>{{ cbtStance.microAction.detail }}</p>
                 </div>
               </button>
 
-              <!-- Morning Intention Selector (4 Tactile Seals) -->
-              <div class="intention-strip">
-                <div class="int-head">
-                  <span>今日守护一念</span>
-                  <span v-if="selectedIntentionObj" class="int-affirm">{{ selectedIntentionObj.affirmation }}</span>
-                  <span v-else class="int-hint">选一枚心念印记，明日温柔回访应验</span>
-                </div>
-                <div class="int-pills">
-                  <button
-                    v-for="item in MORNING_INTENTIONS"
-                    :key="item.key"
-                    type="button"
-                    class="int-pill"
-                    :class="{ active: ritualDay.intentionKey === item.key }"
-                    :title="item.tone"
-                    @click="onPickIntention(item)"
-                  >
-                    <i class="int-glyph">{{ item.glyph }}</i>
-                    <span>{{ item.label }}</span>
-                  </button>
-                </div>
-              </div>
-
-              <!-- Primary Sanctuary Actions -->
+              <!-- Primary Sanctuary Actions (Clear Visual Priority: 1 Gold Hero + 2 Calm Secondary) -->
               <div class="hero-actions">
                 <MagneticActionBtn
                   variant="gold"
@@ -780,7 +877,7 @@ onMounted(() => {
                   AI 深度典籍解读今日
                 </MagneticActionBtn>
                 <button type="button" class="btn-outline" @click="emit('open-report')">全景报告</button>
-                <button type="button" class="btn-outline" @click="openDailyShare">日签分享长图</button>
+                <button type="button" class="btn-outline" @click="openDailyShare">分享日签</button>
               </div>
             </div>
           </div>
@@ -788,10 +885,12 @@ onMounted(() => {
       </section>
 
       <!-- ===================================================================
-           TIER 2: INTERACTIVE DISCOVERY BENTO
-           Left: Gold-Foil Scratch Card Blind Box + Compact Four Pillars
-           Right: 28-Mansion Constellation Strip + Streamlined Mood Journal
+           ACT 2: INTERACTIVE RITUAL & AWARENESS BENTO
            =================================================================== -->
+      <div v-if="daily" class="section-divider-head">
+        <span class="sdh-kicker">每日互动仪式</span>
+        <span class="sdh-sub">刮开天机盲盒 · 守护今日一念 · 点亮二十八宿星轨</span>
+      </div>
       <div v-if="daily" class="discovery-grid">
         <div class="disc-col">
           <GoldFoilScratchCard
@@ -827,6 +926,31 @@ onMounted(() => {
         </div>
 
         <div class="disc-col">
+          <!-- Morning Intention Selector (Moved cleanly from Hero into Act 2 Ritual Column!) -->
+          <section class="companion-card intention-card">
+            <div class="intention-strip">
+              <div class="int-head">
+                <span>今日守护一念</span>
+                <span v-if="selectedIntentionObj" class="int-affirm">{{ selectedIntentionObj.affirmation }}</span>
+                <span v-else class="int-hint">选一枚心念印记，明日温柔回访</span>
+              </div>
+              <div class="int-pills">
+                <button
+                  v-for="item in MORNING_INTENTIONS"
+                  :key="item.key"
+                  type="button"
+                  class="int-pill"
+                  :class="{ active: ritualDay.intentionKey === item.key }"
+                  :title="item.tone"
+                  @click="onPickIntention(item)"
+                >
+                  <i class="int-glyph">{{ item.glyph }}</i>
+                  <span>{{ item.label }}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
           <ConstellationMiniStrip :lit-count="litDates.length" :today-lit="todayLit" />
 
           <!-- Daily Mood & Verification Journal -->
@@ -912,8 +1036,12 @@ onMounted(() => {
       </div>
 
       <!-- ===================================================================
-           TIER 3: 7-DAY RHYTHM BAR + DEEP MULTI-SYSTEM EVIDENCE TABS
+           ACT 3: 7-DAY RHYTHM BAR + DEEP MULTI-SYSTEM EVIDENCE TABS
            =================================================================== -->
+      <div v-if="daily" class="section-divider-head">
+        <span class="sdh-kicker">深度命理依据与七日走势</span>
+        <span class="sdh-sub">切换查看八字宜忌、占星天象与传统老黄历</span>
+      </div>
       <div class="ribbon-bar">
         <div class="ribbon-days">
           <button
@@ -1195,6 +1323,10 @@ onMounted(() => {
         </div>
       </section>
       </Transition>
+
+      <footer class="sanctuary-footnote">
+        民俗文化学习与自我反思 · 非科学预测
+      </footer>
     </div>
 
     <!-- Fullscreen Lucky Color Wallpaper Card Overlay -->
@@ -3425,5 +3557,80 @@ onMounted(() => {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
+}
+
+/* Focus-First Sanctuary Enhancements */
+.new-user-cta {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(207, 169, 98, 0.58);
+  background: linear-gradient(135deg, rgba(207, 169, 98, 0.22), rgba(27, 99, 92, 0.16));
+  color: var(--jade-950);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.new-user-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(207, 169, 98, 0.24);
+}
+
+.sync-hint-chip {
+  font-size: 11px;
+  color: var(--gold-500);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(207, 169, 98, 0.12);
+}
+
+.gauge-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.16s ease;
+}
+
+.gauge-btn:hover {
+  transform: scale(1.04);
+}
+
+.focus-hero {
+  justify-content: center;
+  gap: 16px;
+}
+
+.intention-card {
+  padding: 14px 16px;
+}
+
+.section-divider-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 4px 0;
+}
+
+.sdh-kicker {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--jade-950);
+}
+
+.sdh-sub {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.sanctuary-footnote {
+  text-align: center;
+  padding: 8px 0 4px;
+  font-size: 11.5px;
+  color: var(--ink-500);
+  opacity: 0.78;
 }
 </style>
