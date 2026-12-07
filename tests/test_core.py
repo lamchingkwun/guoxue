@@ -412,31 +412,51 @@ def test_direct_studio_endpoints_and_write_gate():
     client.post("/api/mock-db/reset")
 
 
-def test_knowledge_base_crud_reindex_and_security():
+def test_knowledge_base_crud_reindex_and_security(monkeypatch):
     client = TestClient(app)
     test_sys = "bazi_classics"
     test_file = "pytest-kb-crud-temp.md"
     unique_v1 = "紫微玄机测试口诀甲子乙丑专属验证词"
     unique_v2 = "青龙白虎修订口诀丙寅丁卯专属更新词"
 
-    # List built-in documents
+    # Regular users CAN list & read & search built-in documents
     r_list = client.get("/api/knowledge/docs")
     assert r_list.status_code == 200
     base_data = r_list.json()
     assert base_data["total_docs"] >= 10
     assert base_data["total_chunks"] >= 500
 
-    # Path traversal MUST be blocked with 400
+    # Regular (unauthenticated) users MUST NOT create, edit, delete, or reindex KB (401)
+    assert client.post(
+        "/api/knowledge/docs",
+        json={"system": test_sys, "filename": test_file, "content": "# Unauthorized\n\nShould be blocked"},
+    ).status_code == 401
+    assert client.put(
+        f"/api/knowledge/docs/{test_sys}/{test_file}",
+        json={"content": "# Unauthorized edit\n\nShould be blocked"},
+    ).status_code == 401
+    assert client.delete(f"/api/knowledge/docs/{test_sys}/{test_file}").status_code == 401
+    assert client.post("/api/knowledge/reindex").status_code == 401
+
+    # Authenticate as admin for write operations
+    monkeypatch.setenv("ADMIN_PASSWORD", "kb-admin-test-pass")
+    r_login = client.post("/api/admin/login", json={"password": "kb-admin-test-pass"})
+    assert r_login.status_code == 200
+    adm_hdr = {"X-Admin-Token": r_login.json()["token"]}
+
+    # Path traversal MUST still be blocked with 400 even for admin
     r_trav = client.post(
         "/api/knowledge/docs",
+        headers=adm_hdr,
         json={"system": test_sys, "filename": "../escape.md", "content": "# Evil\n\nAttempt traversal"},
     )
     assert r_trav.status_code == 400
 
     try:
-        # 1. Create document -> auto-reindexes immediately
+        # 1. Admin creates document -> auto-reindexes immediately
         r_create = client.post(
             "/api/knowledge/docs",
+            headers=adm_hdr,
             json={
                 "system": test_sys,
                 "filename": test_file,
@@ -446,12 +466,12 @@ def test_knowledge_base_crud_reindex_and_security():
         assert r_create.status_code == 200
         assert r_create.json()["document"]["chunk_count"] >= 1
 
-        # 2. Read document back
+        # 2. Read document back (public read still works)
         r_read = client.get(f"/api/knowledge/docs/{test_sys}/{test_file}")
         assert r_read.status_code == 200
         assert unique_v1 in r_read.json()["content"]
 
-        # 3. Hybrid search immediately finds newly indexed content
+        # 3. Hybrid search immediately finds newly indexed content (public search works)
         r_search1 = client.post(
             "/api/knowledge/search",
             json={"system": test_sys, "query": unique_v1, "top_k": 3},
@@ -459,9 +479,10 @@ def test_knowledge_base_crud_reindex_and_security():
         assert r_search1.status_code == 200
         assert any(unique_v1 in c["excerpt"] for c in r_search1.json()["chunks"])
 
-        # 4. Update document -> auto-reindexes immediately
+        # 4. Admin updates document -> auto-reindexes immediately
         r_upd = client.put(
             f"/api/knowledge/docs/{test_sys}/{test_file}",
+            headers=adm_hdr,
             json={"content": f"# 测试自定义典籍（修订版）\n\n## 修订条文\n本条已更新：{unique_v2}，原有旧词已替换。"},
         )
         assert r_upd.status_code == 200
@@ -473,15 +494,15 @@ def test_knowledge_base_crud_reindex_and_security():
         assert r_search2.status_code == 200
         assert any(unique_v2 in c["excerpt"] for c in r_search2.json()["chunks"])
 
-        # 5. Delete document -> auto-reindexes immediately
-        r_del = client.delete(f"/api/knowledge/docs/{test_sys}/{test_file}")
+        # 5. Admin deletes document -> auto-reindexes immediately
+        r_del = client.delete(f"/api/knowledge/docs/{test_sys}/{test_file}", headers=adm_hdr)
         assert r_del.status_code == 200
 
         r_missing = client.get(f"/api/knowledge/docs/{test_sys}/{test_file}")
         assert r_missing.status_code == 404
     finally:
         # Ensure clean repo state even on failure
-        client.delete(f"/api/knowledge/docs/{test_sys}/{test_file}")
+        client.delete(f"/api/knowledge/docs/{test_sys}/{test_file}", headers=adm_hdr)
 
 
 def test_p0_p1_daily_synastry_divination_and_moods():

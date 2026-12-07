@@ -1335,7 +1335,8 @@ async def read_knowledge_doc(system: str, filename: str) -> dict[str, Any]:
 
 
 @app.post("/api/knowledge/docs")
-async def create_knowledge_doc(req: KnowledgeDocCreateRequest) -> dict[str, Any]:
+async def create_knowledge_doc(req: KnowledgeDocCreateRequest, request: Request) -> dict[str, Any]:
+    _require_admin(request)
     try:
         return kb_manager.create_document(
             system=req.system.value,
@@ -1350,7 +1351,13 @@ async def create_knowledge_doc(req: KnowledgeDocCreateRequest) -> dict[str, Any]
 
 
 @app.put("/api/knowledge/docs/{system}/{filename:path}")
-async def update_knowledge_doc(system: str, filename: str, req: KnowledgeDocUpdateRequest) -> dict[str, Any]:
+async def update_knowledge_doc(
+    system: str,
+    filename: str,
+    req: KnowledgeDocUpdateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    _require_admin(request)
     try:
         return kb_manager.update_document(system, filename, req.content)
     except FileNotFoundError as exc:
@@ -1360,7 +1367,8 @@ async def update_knowledge_doc(system: str, filename: str, req: KnowledgeDocUpda
 
 
 @app.delete("/api/knowledge/docs/{system}/{filename:path}")
-async def delete_knowledge_doc(system: str, filename: str) -> dict[str, Any]:
+async def delete_knowledge_doc(system: str, filename: str, request: Request) -> dict[str, Any]:
+    _require_admin(request)
     try:
         return kb_manager.delete_document(system, filename)
     except FileNotFoundError as exc:
@@ -1375,7 +1383,8 @@ async def test_knowledge_search(req: KnowledgeSearchRequest) -> dict[str, Any]:
 
 
 @app.post("/api/knowledge/reindex")
-async def reindex_knowledge() -> dict[str, Any]:
+async def reindex_knowledge(request: Request) -> dict[str, Any]:
+    _require_admin(request)
     return kb_manager.reindex()
 
 

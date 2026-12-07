@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAgentStore } from '../../stores/agent.js';
+import KnowledgeStudio from '../studios/KnowledgeStudio.vue';
 
 const emit = defineEmits(['exit-admin', 'open-knowledge']);
 const store = useAgentStore();
@@ -44,6 +45,7 @@ const dbSearch = ref('');
 const providerForm = ref({ label: '', baseUrl: '', model: '', wireApi: 'chat', apiKey: '' });
 const providerTestMsg = ref({});
 const reindexing = ref(false);
+const showKbEditor = ref(false);
 
 const DB_TABLES = [
   { key: 'user_profiles', label: '用户命盘档案', deletable: true },
@@ -280,7 +282,7 @@ async function onDeleteProvider(id) {
 async function onReindexKb() {
   reindexing.value = true;
   try {
-    const res = await store.reindexKb();
+    const res = await store.reindexKb(adminToken.value);
     toast(`典籍混合索引重建完成：共 ${res.total_chunks || 0} 条切片`);
     await loadOverview();
   } catch (err) {
@@ -730,11 +732,23 @@ onMounted(() => {
 
       <!-- TAB 4: KNOWLEDGE BASE & 50-QUESTION ABLATION EVALS -->
       <div v-else-if="activeTab === 'evals'" class="tab-body">
+        <template v-if="showKbEditor">
+          <div class="kb-admin-bar">
+            <button type="button" class="btn-outline sm" @click="showKbEditor = false; loadOverview()">
+              ← 返回知识库总览与 50 题评测
+            </button>
+            <span class="meta-chip">管理员编辑模式 · 所有增删改查均受后台 Token 鉴权保护</span>
+          </div>
+          <div class="kb-admin-embed">
+            <KnowledgeStudio :editable="true" :admin-token="adminToken" />
+          </div>
+        </template>
+        <template v-else>
         <section v-if="overview?.knowledge" class="panel-card">
           <div class="pc-head">
             <h3>混合检索引擎与典籍切片健康度</h3>
             <div class="pc-acts">
-              <button type="button" class="btn-outline sm" @click="emit('open-knowledge')">打开典籍编辑器 →</button>
+              <button type="button" class="btn-outline sm" @click="showKbEditor = true">打开典籍编辑器 →</button>
               <button type="button" class="btn-solid sm" :disabled="reindexing" @click="onReindexKb">
                 {{ reindexing ? '重建中…' : '一键重建混合索引' }}
               </button>
@@ -785,6 +799,7 @@ onMounted(() => {
           </div>
           <div v-else class="empty-note">尚未找到 eval_summary.json 评测汇总文件。</div>
         </section>
+        </template>
       </div>
 
       <!-- TAB 5: DATABASE GOVERNANCE & WRITE AUDIT LOG -->
@@ -1858,6 +1873,25 @@ onMounted(() => {
 
 .sm-w {
   width: 210px;
+}
+
+.kb-admin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kb-admin-embed {
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.kb-admin-embed :deep(.kb-studio) {
+  padding: 16px;
 }
 
 @media (max-width: 960px) {

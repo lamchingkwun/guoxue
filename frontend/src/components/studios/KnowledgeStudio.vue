@@ -3,6 +3,11 @@ import { ref, computed, onMounted, watch, nextTick } from 'vue';
 import { useAgentStore } from '../../stores/agent.js';
 import { renderMarkdown, slugifyHeading } from '../../composables/useMarkdown.js';
 
+const props = defineProps({
+  editable: { type: Boolean, default: false },
+  adminToken: { type: String, default: '' },
+});
+
 const store = useAgentStore();
 
 const SYSTEMS = [
@@ -272,10 +277,15 @@ watch(activeSystem, async () => {
 });
 
 async function onSaveEdit() {
-  if (!currentDoc.value || saving.value) return;
+  if (!props.editable || !currentDoc.value || saving.value) return;
   saving.value = true;
   try {
-    const res = await store.updateKbDoc(currentDoc.value.system, currentDoc.value.filename, editBuffer.value);
+    const res = await store.updateKbDoc(
+      currentDoc.value.system,
+      currentDoc.value.filename,
+      editBuffer.value,
+      props.adminToken,
+    );
     currentDoc.value = res.document;
     editBuffer.value = res.document.content || '';
     await loadOverview(res.document.filename);
@@ -295,11 +305,11 @@ function resetEditBuffer() {
 }
 
 async function onConfirmDelete() {
-  if (!currentDoc.value || saving.value) return;
+  if (!props.editable || !currentDoc.value || saving.value) return;
   saving.value = true;
   const deletedName = currentDoc.value.filename;
   try {
-    await store.deleteKbDoc(currentDoc.value.system, deletedName);
+    await store.deleteKbDoc(currentDoc.value.system, deletedName, props.adminToken);
     confirmDeleteMode.value = false;
     selectedFilename.value = '';
     currentDoc.value = null;
@@ -314,6 +324,7 @@ async function onConfirmDelete() {
 }
 
 function openCreateModal() {
+  if (!props.editable) return;
   createError.value = '';
   createForm.value = {
     system: activeSystem.value,
@@ -332,10 +343,12 @@ function fillTemplate() {
 }
 
 function triggerFileImport() {
+  if (!props.editable) return;
   fileInputEl.value?.click();
 }
 
 function onFileSelected(e) {
+  if (!props.editable) return;
   const file = e.target?.files?.[0];
   if (!file) return;
   const reader = new FileReader();
@@ -355,6 +368,7 @@ function onFileSelected(e) {
 }
 
 async function onSubmitCreate() {
+  if (!props.editable) return;
   createError.value = '';
   const fname = createForm.value.filename.trim();
   const body = createForm.value.content.trim();
@@ -368,12 +382,15 @@ async function onSubmitCreate() {
   }
   saving.value = true;
   try {
-    const res = await store.createKbDoc({
-      system: createForm.value.system,
-      filename: fname,
-      content: body,
-      overwrite: false,
-    });
+    const res = await store.createKbDoc(
+      {
+        system: createForm.value.system,
+        filename: fname,
+        content: body,
+        overwrite: false,
+      },
+      props.adminToken,
+    );
     showCreateModal.value = false;
     activeSystem.value = res.document.system;
     await loadOverview(res.document.filename);
@@ -387,10 +404,10 @@ async function onSubmitCreate() {
 }
 
 async function onReindex() {
-  if (reindexing.value) return;
+  if (!props.editable || reindexing.value) return;
   reindexing.value = true;
   try {
-    const res = await store.reindexKb();
+    const res = await store.reindexKb(props.adminToken);
     await loadOverview(selectedFilename.value);
     showNotice(`检索索引已全量重建 · 当前共 ${res.total_chunks} 条典籍切片`);
   } catch (err) {
@@ -472,9 +489,9 @@ onMounted(async () => {
       <!-- Studio Header -->
       <header class="kb-header">
         <div>
-          <h2 class="kb-title">典籍知识库</h2>
+          <h2 class="kb-title">{{ editable ? '典籍知识库管理（管理员模式）' : '典籍知识库' }}</h2>
           <p class="kb-sub">
-            共收录 <strong>{{ kbOverview.total_docs }}</strong> 篇典籍文档、<strong>{{ kbOverview.total_chunks }}</strong> 条可溯源切片，支持在线增删改查并实时同步检索引擎。
+            共收录 <strong>{{ kbOverview.total_docs }}</strong> 篇典籍文档、<strong>{{ kbOverview.total_chunks }}</strong> 条可溯源切片，{{ editable ? '支持在线增删改查并实时同步检索引擎。' : '供查阅原典条文、核验 AI 引用出处与实时检索典籍内容。' }}
           </p>
         </div>
         <div class="kb-actions">
@@ -488,43 +505,45 @@ onMounted(async () => {
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
             </svg>
-            <span>检索测试</span>
+            <span>{{ editable ? '检索测试' : '典籍检索' }}</span>
           </button>
-          <button type="button" class="btn-outline" :disabled="reindexing" @click="onReindex">
-            <svg
-              viewBox="0 0 24 24"
-              width="15"
-              height="15"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              :class="{ spinning: reindexing }"
-            >
-              <path d="M20 12a8 8 0 1 1-2.3-5.6L20 9" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M20 4v5h-5" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>{{ reindexing ? '重建中…' : '重建索引' }}</span>
-          </button>
-          <button type="button" class="btn-outline" @click="triggerFileImport">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M12 15V4m0 0l-4 4m4-4l4 4" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke-linecap="round" />
-            </svg>
-            <span>导入文件</span>
-          </button>
-          <input
-            ref="fileInputEl"
-            type="file"
-            accept=".md,.markdown,.txt"
-            style="display: none"
-            @change="onFileSelected"
-          />
-          <button type="button" class="btn-primary" @click="openCreateModal">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 5v14M5 12h14" stroke-linecap="round" />
-            </svg>
-            <span>新建文档</span>
-          </button>
+          <template v-if="editable">
+            <button type="button" class="btn-outline" :disabled="reindexing" @click="onReindex">
+              <svg
+                viewBox="0 0 24 24"
+                width="15"
+                height="15"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                :class="{ spinning: reindexing }"
+              >
+                <path d="M20 12a8 8 0 1 1-2.3-5.6L20 9" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M20 4v5h-5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>{{ reindexing ? '重建中…' : '重建索引' }}</span>
+            </button>
+            <button type="button" class="btn-outline" @click="triggerFileImport">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 15V4m0 0l-4 4m4-4l4 4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke-linecap="round" />
+              </svg>
+              <span>导入文件</span>
+            </button>
+            <input
+              ref="fileInputEl"
+              type="file"
+              accept=".md,.markdown,.txt"
+              style="display: none"
+              @change="onFileSelected"
+            />
+            <button type="button" class="btn-primary" @click="openCreateModal">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+              </svg>
+              <span>新建文档</span>
+            </button>
+          </template>
         </div>
       </header>
 
@@ -635,7 +654,7 @@ onMounted(async () => {
         <section class="doc-detail-pane">
           <div v-if="loadingDoc" class="pane-empty">正在加载典籍内容…</div>
           <div v-else-if="!currentDoc" class="pane-empty">
-            请从左侧选择一篇文档查看或编辑，或点击右上角「新建文档」扩充知识库。
+            {{ editable ? '请从左侧选择一篇文档查看或编辑，或点击右上角「新建文档」扩充知识库。' : '请从左侧选择一篇典籍文档，查阅原典全文与切片索引。' }}
           </div>
           <template v-else>
             <div class="detail-header">
@@ -661,6 +680,7 @@ onMounted(async () => {
                     阅读预览
                   </button>
                   <button
+                    v-if="editable"
                     type="button"
                     :class="{ active: editorTab === 'edit' }"
                     @click="editorTab = 'edit'"
@@ -676,18 +696,20 @@ onMounted(async () => {
                   </button>
                 </div>
 
-                <div v-if="!confirmDeleteMode" class="delete-wrap">
-                  <button type="button" class="btn-danger-ghost" @click="confirmDeleteMode = true">
-                    删除
-                  </button>
-                </div>
-                <div v-else class="delete-confirm-inline">
-                  <span class="del-warn-text">确认删除？</span>
-                  <button type="button" class="btn-danger-solid" :disabled="saving" @click="onConfirmDelete">
-                    确认
-                  </button>
-                  <button type="button" class="btn-outline sm" @click="confirmDeleteMode = false">取消</button>
-                </div>
+                <template v-if="editable">
+                  <div v-if="!confirmDeleteMode" class="delete-wrap">
+                    <button type="button" class="btn-danger-ghost" @click="confirmDeleteMode = true">
+                      删除
+                    </button>
+                  </div>
+                  <div v-else class="delete-confirm-inline">
+                    <span class="del-warn-text">确认删除？</span>
+                    <button type="button" class="btn-danger-solid" :disabled="saving" @click="onConfirmDelete">
+                      确认
+                    </button>
+                    <button type="button" class="btn-outline sm" @click="confirmDeleteMode = false">取消</button>
+                  </div>
+                </template>
               </div>
             </div>
 
@@ -701,8 +723,8 @@ onMounted(async () => {
               <div class="md-body kb-md-wide" v-html="renderMarkdown(currentDoc.content)" />
             </div>
 
-            <!-- Tab 2: Markdown Editor -->
-            <div v-else-if="editorTab === 'edit'" class="detail-body edit-body">
+            <!-- Tab 2: Markdown Editor (Admin Only) -->
+            <div v-else-if="editable && editorTab === 'edit'" class="detail-body edit-body">
               <div class="editor-toolbar">
                 <span class="editor-hint">
                   使用 Markdown 标题（`#` / `##`）组织章节，保存后自动重新切片并同步到检索引擎。
@@ -754,8 +776,8 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- Modal: Create / Import Document -->
-    <div v-if="showCreateModal" class="modal-scrim" @click.self="showCreateModal = false">
+    <!-- Modal: Create / Import Document (Admin Only) -->
+    <div v-if="editable && showCreateModal" class="modal-scrim" @click.self="showCreateModal = false">
       <div class="create-modal">
         <div class="modal-head">
           <h3>新增知识库文档</h3>

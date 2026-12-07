@@ -1158,29 +1158,38 @@ export const useAgentStore = defineStore('agent', () => {
     return await apiJson(`/api/knowledge/docs/${encodeURIComponent(system)}/${encodeDocPath(filename)}`);
   }
 
-  async function createKbDoc(payload) {
+  function _kbAdminHeaders(adminToken = '', withJson = false) {
+    const h = {};
+    if (withJson) h['Content-Type'] = 'application/json';
+    const tok = (adminToken || sessionStorage.getItem('suanmin_admin_token_v1') || '').trim();
+    if (tok) h['X-Admin-Token'] = tok;
+    return h;
+  }
+
+  async function createKbDoc(payload, adminToken = '') {
     const data = await apiJson('/api/knowledge/docs', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: _kbAdminHeaders(adminToken, true),
       body: JSON.stringify(payload),
     });
     await Promise.all([refreshKbCount(), refreshHealth()]);
     return data;
   }
 
-  async function updateKbDoc(system, filename, content) {
+  async function updateKbDoc(system, filename, content, adminToken = '') {
     const data = await apiJson(`/api/knowledge/docs/${encodeURIComponent(system)}/${encodeDocPath(filename)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: _kbAdminHeaders(adminToken, true),
       body: JSON.stringify({ content }),
     });
     await refreshHealth();
     return data;
   }
 
-  async function deleteKbDoc(system, filename) {
+  async function deleteKbDoc(system, filename, adminToken = '') {
     const data = await apiJson(`/api/knowledge/docs/${encodeURIComponent(system)}/${encodeDocPath(filename)}`, {
       method: 'DELETE',
+      headers: _kbAdminHeaders(adminToken, false),
     });
     await Promise.all([refreshKbCount(), refreshHealth()]);
     return data;
@@ -1194,8 +1203,11 @@ export const useAgentStore = defineStore('agent', () => {
     });
   }
 
-  async function reindexKb() {
-    const data = await apiJson('/api/knowledge/reindex', { method: 'POST' });
+  async function reindexKb(adminToken = '') {
+    const data = await apiJson('/api/knowledge/reindex', {
+      method: 'POST',
+      headers: _kbAdminHeaders(adminToken, false),
+    });
     await Promise.all([refreshKbCount(), refreshHealth()]);
     return data;
   }
