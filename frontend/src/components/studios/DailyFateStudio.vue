@@ -21,6 +21,9 @@ import ArmillarySphere3D from '../vfx/ArmillarySphere3D.vue';
 import DailySealRitual from '../vfx/DailySealRitual.vue';
 import GoldFoilScratchCard from '../vfx/GoldFoilScratchCard.vue';
 import ConstellationMiniStrip from '../vfx/ConstellationMiniStrip.vue';
+import BlurText from '../vfx/BlurText.vue';
+import MagneticActionBtn from '../vfx/MagneticActionBtn.vue';
+import MagicBentoGroup from '../vfx/MagicBentoGroup.vue';
 import { burstGoldDust, hapticTap } from '../../utils/vfx/celebrate.js';
 import { playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 import { startSiteSpotlightTour } from '../../utils/vfx/siteTour.js';
@@ -33,6 +36,7 @@ const todayIso = new Date().toISOString().slice(0, 10);
 const selectedDate = ref(todayIso);
 const activeSystemTab = ref('bazi'); // 'bazi' | 'astro' | 'almanac' | 'weekly'
 const loading = ref(false);
+const moodBtnState = ref('idle');
 const switchingDate = ref(false);
 const daily = ref(null);
 const weekly = ref(null);
@@ -320,23 +324,33 @@ async function onSwitchProfile(profileId = null, useDemo = false) {
 
 async function onSaveMood() {
   const note = moodNote.value.trim();
-  if (!note) return;
-  await store.saveDailyMood({
-    target_date: daily.value?.date || selectedDate.value,
-    mood: selectedMood.value,
-    note,
-    ten_god: daily.value?.ten_god || '',
-    profile_label: daily.value?.active_profile?.label || '',
-  });
-  const res = patchDayRitualState(selectedDate.value, { dayGanzhi: daily.value?.day_ganzhi || '' }, { lightStar: true });
-  litDates.value = res.litDates;
-  moodNote.value = '';
-  moodSavedTip.value = '已记录觉察并点亮星宿';
-  playGuqinPluck(4);
-  burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.72, y: 0.42 } });
-  setTimeout(() => {
-    moodSavedTip.value = '';
-  }, 2400);
+  if (!note || moodBtnState.value === 'loading') return;
+  moodBtnState.value = 'loading';
+  try {
+    await store.saveDailyMood({
+      target_date: daily.value?.date || selectedDate.value,
+      mood: selectedMood.value,
+      note,
+      ten_god: daily.value?.ten_god || '',
+      profile_label: daily.value?.active_profile?.label || '',
+    });
+    const res = patchDayRitualState(selectedDate.value, { dayGanzhi: daily.value?.day_ganzhi || '' }, { lightStar: true });
+    litDates.value = res.litDates;
+    moodNote.value = '';
+    moodSavedTip.value = '已记录觉察并点亮星宿';
+    moodBtnState.value = 'success';
+    playGuqinPluck(4);
+    burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.72, y: 0.42 } });
+    setTimeout(() => {
+      moodBtnState.value = 'idle';
+      moodSavedTip.value = '';
+    }, 2200);
+  } catch {
+    moodBtnState.value = 'error';
+    setTimeout(() => {
+      moodBtnState.value = 'idle';
+    }, 1800);
+  }
 }
 
 function askAiToday() {
@@ -658,7 +672,15 @@ onMounted(() => {
                     <h2 class="sanctuary-headline">{{ cbtStance?.stanceTitle || daily.day_title }}</h2>
                     <span v-if="cbtStance?.sealGlyph" class="cinnabar-vert-seal" aria-hidden="true">{{ cbtStance.sealGlyph }}</span>
                   </div>
-                  <p class="sanctuary-mantra">「{{ cbtStance?.mantra }}」</p>
+                  <p class="sanctuary-mantra">
+                    「<BlurText
+                      :key="`${daily.date}-${cbtStance?.mantra || ''}`"
+                      :text="cbtStance?.mantra || ''"
+                      :disabled="motionLevel === 'minimal'"
+                      :delay-ms="70"
+                      :step-ms="30"
+                    />」
+                  </p>
                 </div>
 
                 <!-- Apple-grade NumberFlow Energy Ring -->
@@ -750,7 +772,13 @@ onMounted(() => {
 
               <!-- Primary Sanctuary Actions -->
               <div class="hero-actions">
-                <button type="button" class="btn-solid" @click="askAiToday">AI 深度典籍解读今日</button>
+                <MagneticActionBtn
+                  variant="gold"
+                  :magnetic="motionLevel !== 'minimal'"
+                  @click="askAiToday"
+                >
+                  AI 深度典籍解读今日
+                </MagneticActionBtn>
                 <button type="button" class="btn-outline" @click="emit('open-report')">全景报告</button>
                 <button type="button" class="btn-outline" @click="openDailyShare">日签分享长图</button>
               </div>
@@ -851,7 +879,18 @@ onMounted(() => {
                 class="mood-input"
                 placeholder="记下一句今日觉察，或干支应验…"
               />
-              <button type="submit" class="mood-save-btn" :disabled="!moodNote.trim()">记一笔</button>
+              <MagneticActionBtn
+                type="submit"
+                size="sm"
+                variant="solid"
+                :state="moodBtnState"
+                loading-text="记录中"
+                success-text="已点亮"
+                :disabled="!moodNote.trim() && moodBtnState === 'idle'"
+                :magnetic="motionLevel !== 'minimal'"
+              >
+                记一笔
+              </MagneticActionBtn>
             </form>
 
             <div v-if="moodInsight" class="mood-insight-strip">
@@ -1033,8 +1072,8 @@ onMounted(() => {
           </div>
         </section>
 
-        <!-- 3-Column Lucky Energy Spotlight Bento Strip -->
-        <div class="lucky-grid">
+        <!-- 3-Column Lucky Energy Spotlight Bento Strip (Shared MagicBento Proximity Lighting) -->
+        <MagicBentoGroup class="lucky-grid" :disabled="motionLevel === 'minimal'">
           <SpotlightCard
             tone="gold"
             :disabled="motionLevel === 'minimal'"
@@ -1072,7 +1111,7 @@ onMounted(() => {
             <strong class="lk-val sm">{{ daily.lucky.auspicious_hours }}</strong>
             <span class="lk-tip">适合安排关键会议或签约</span>
           </SpotlightCard>
-        </div>
+        </MagicBentoGroup>
       </div>
 
       <!-- VIEW C: Astrology Daily Sky & Transits -->

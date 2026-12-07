@@ -17,8 +17,10 @@ import ProfileCenterStudio from './components/studios/ProfileCenterStudio.vue';
 import KnowledgeStudio from './components/studios/KnowledgeStudio.vue';
 import OnboardingWizard from './components/modals/OnboardingWizard.vue';
 import SiteGuideModal from './components/modals/SiteGuideModal.vue';
+import CommandPaletteModal from './components/modals/CommandPaletteModal.vue';
 import SpotlightCard from './components/vfx/SpotlightCard.vue';
 import BorderBeam from './components/vfx/BorderBeam.vue';
+import FluidToggle from './components/vfx/FluidToggle.vue';
 import GlobalCosmosBackdrop from './components/vfx/GlobalCosmosBackdrop.vue';
 import GlobalClickSpark from './components/vfx/GlobalClickSpark.vue';
 import CelestialOrbWebGL from './components/vfx/CelestialOrbWebGL.vue';
@@ -95,6 +97,7 @@ const composerInputEl = ref(null);
 const chatScrollEl = ref(null);
 const copiedId = ref(null);
 const mobileDrawerOpen = ref(false);
+const showCmdPalette = ref(false);
 const reportPendingTarget = ref(null);
 const apiBaseInput = ref(getApiBase());
 const needsBackendBanner = ref(isStaticPagesWithoutBackend());
@@ -289,12 +292,18 @@ function onGlobalAdminKey(e) {
   if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
     e.preventDefault();
     openAdminConsole();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    showCmdPalette.value = !showCmdPalette.value;
   }
 }
 
 function onViewportResize() {
   if (window.innerWidth <= 900 && showRightPanel.value) {
     showRightPanel.value = false;
+  }
+  if (window.innerWidth <= 768 && mobileDrawerOpen.value) {
+    mobileDrawerOpen.value = false;
   }
 }
 
@@ -467,6 +476,66 @@ function completedWorkflowLabel(msg) {
   if (msg.blocked) return `已完成安全与边界核查 · 用时 ${sec}s`;
   if (citCount > 0) return `已完成推演与典籍核验 · 参考 ${citCount} 处典籍 · 用时 ${sec}s`;
   return `已完成推演与核验 · 用时 ${sec}s`;
+}
+
+function buildTheaterNodes(msg) {
+  const stepMap = new Map((msg.steps || []).map((s) => [s.step_no, s.status]));
+  const done = (n) => stepMap.get(n) === 'done';
+  const running = (n) => stepMap.get(n) === 'running';
+  const warn = (n) => stepMap.get(n) === 'warn' || stepMap.get(n) === 'blocked';
+  const finished = !msg.streaming && Boolean(msg.text || msg.blocked);
+
+  const n1 = finished || done(2) || done(3) ? 'done' : running(1) || running(2) ? 'running' : done(1) ? 'running' : 'pending';
+  const n2 = finished || done(3) ? 'done' : running(3) ? 'running' : warn(3) ? 'warn' : 'pending';
+  const n3 = finished || done(4) ? 'done' : running(4) ? 'running' : warn(4) ? 'warn' : 'pending';
+  const n4 = finished ? 'done' : running(5) || running(6) || Boolean(msg.text) ? 'running' : 'pending';
+
+  return [
+    { key: 'calendar', num: '一', label: '校历排盘', state: n1 },
+    { key: 'wuxing', num: '二', label: '五行喜忌', state: n2 },
+    { key: 'classics', num: '三', label: '典籍溯源', state: n3 },
+    { key: 'compose', num: '四', label: '落笔解惑', state: n4 },
+  ];
+}
+
+function theaterProgressPct(msg) {
+  const nodes = buildTheaterNodes(msg);
+  let score = 0;
+  nodes.forEach((n, idx) => {
+    if (n.state === 'done') score = Math.max(score, idx + 1);
+    else if (n.state === 'running') score = Math.max(score, idx + 0.55);
+  });
+  return Math.min(100, Math.round((score / 4) * 100));
+}
+
+function deriveStudioBridges(msg) {
+  if (!msg || msg.streaming || msg.blocked || !msg.text) return [];
+  const corpus = `${msg.text} ${(msg.findings || []).map((f) => `${f.label} ${f.finding}`).join(' ')}`;
+  const bridges = [];
+  const pushUnique = (view, label, tag) => {
+    if (!bridges.some((b) => b.view === view)) {
+      bridges.push({ view, label, tag });
+    }
+  };
+  if (/黄历|择日|搬家|签约|嫁娶|吉日|冲煞|建除/.test(corpus)) {
+    pushUnique('almanac', '去黄历择日台核查吉时', '择日');
+  }
+  if (/大运|流年|流月|运势走势|行运/.test(corpus)) {
+    pushUnique('fortune', '用大运行运游标尺推演八十年', '行运');
+  }
+  if (/塔罗|占卜|抽签|求签|梅花易数|卦象/.test(corpus)) {
+    pushUnique('divination', '前往灵感占卜馆亲自起卦', '占卜');
+  }
+  if (/合盘|伴侣|感情|双人|依恋|关系/.test(corpus)) {
+    pushUnique('synastry', '开启双人合盘与沟通解码', '合盘');
+  }
+  if (/紫微|占星|本命|四柱|八字|时辰|排盘/.test(corpus)) {
+    pushUnique('natal', '去三盘对照台微调十二时辰', '定盘');
+  }
+  if (bridges.length < 2 && sessionSummary.value?.has_profile) {
+    pushUnique('report', '生成三盘全景年度报告', '报告');
+  }
+  return bridges.slice(0, 3);
 }
 
 function uniqueSources(citations) {
@@ -732,6 +801,19 @@ function onDrawerLinkClick(e) {
           <span class="notice-pill">民俗文化学习与自我反思 · 非科学预测</span>
           <button
             type="button"
+            class="cmd-trigger-pill"
+            title="打开全局天枢指令面板（Ctrl+K）"
+            @click="showCmdPalette = true"
+          >
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.6-3.6" stroke-linecap="round" />
+            </svg>
+            <span>天枢快搜</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button
+            type="button"
             class="theme-toggle-btn"
             :class="{ 'sound-on': soundEnabled }"
             :title="soundEnabled ? '关闭东方声景（古琴/磬音）' : '开启东方声景（翻牌/摇签/磬音）'"
@@ -994,6 +1076,43 @@ function onDrawerLinkClick(e) {
                           </svg>
                         </button>
 
+                        <!-- 4-Node Horizontal Celestial Deduction Theater -->
+                        <div class="theater-rail" :class="{ running: msg.streaming }" aria-label="推演四幕剧场">
+                          <div class="theater-track-bg" aria-hidden="true">
+                            <div class="theater-track-fill" :style="{ width: `${theaterProgressPct(msg)}%` }" />
+                          </div>
+                          <div class="theater-nodes">
+                            <div
+                              v-for="node in buildTheaterNodes(msg)"
+                              :key="node.key"
+                              class="theater-node"
+                              :class="node.state"
+                            >
+                              <span class="tn-orb">
+                                <span v-if="node.state === 'running'" class="tn-pulse" />
+                                <svg v-else-if="node.state === 'done'" viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4">
+                                  <path d="M3.5 8.5l3 3 6-6.5" stroke-linecap="round" stroke-linejoin="round" />
+                                </svg>
+                                <span v-else class="tn-num">{{ node.num }}</span>
+                              </span>
+                              <span class="tn-lbl">{{ node.label }}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- Live Micro-Evidence Strip (visible immediately without expanding!) -->
+                        <div v-if="!msg.workflowExpanded && msg.findings?.length" class="theater-findings-strip">
+                          <span
+                            v-for="f in msg.findings.slice(0, 3)"
+                            :key="f.id"
+                            class="tf-chip"
+                            :class="{ warn: f.isError }"
+                          >
+                            <strong>{{ f.label }}</strong>
+                            <span>{{ f.finding }}</span>
+                          </span>
+                        </div>
+
                         <!-- Animated shimmer bar while waiting for first token -->
                         <div v-if="msg.streaming && !msg.text" class="wf-shimmer-track">
                           <div class="wf-shimmer-bar" />
@@ -1133,6 +1252,27 @@ function onDrawerLinkClick(e) {
                           <span>{{ fu }}</span>
                           <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7">
                             <path d="M7 5l5 5-5 5" stroke-linecap="round" stroke-linejoin="round" />
+                          </svg>
+                        </button>
+                      </div>
+
+                      <!-- Cross-Studio Actionable Bridges (Deep-Link from AI Insight into Interactive Studios) -->
+                      <div
+                        v-if="!msg.streaming && mIdx === messages.length - 1 && deriveStudioBridges(msg).length"
+                        class="studio-bridges-row"
+                      >
+                        <span class="sb-kicker">交互工作台联动</span>
+                        <button
+                          v-for="br in deriveStudioBridges(msg)"
+                          :key="br.view"
+                          type="button"
+                          class="studio-bridge-btn"
+                          @click="br.view === 'report' ? openReportWithTarget() : onStudioNavClick(br.view)"
+                        >
+                          <span class="sbb-tag">{{ br.tag }}</span>
+                          <span>{{ br.label }}</span>
+                          <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9">
+                            <path d="M6 10h8M11 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round" />
                           </svg>
                         </button>
                       </div>
@@ -1509,40 +1649,47 @@ function onDrawerLinkClick(e) {
         </div>
 
         <div class="field-group">
-          <label>仪式感、声景与聚光灯导览</label>
-          <div class="pref-theme-row">
-            <button
-              type="button"
-              class="pref-theme-btn"
-              :class="{ active: !skipDailySeal }"
-              @click="store.toggleSkipDailySeal()"
-            >
-              {{ skipDailySeal ? '每日玉印解封：已跳过' : '每日玉印解封：已开启' }}
-            </button>
-            <button
-              type="button"
-              class="pref-theme-btn"
-              :class="{ active: soundEnabled }"
-              @click="store.toggleSound()"
-            >
-              {{ soundEnabled ? '东方声景：已开启' : '东方声景：静音' }}
-            </button>
+          <label>仪式感、声景与交互微效</label>
+          <div class="pref-fluid-list">
+            <div class="pref-fluid-row">
+              <FluidToggle
+                :model-value="!skipDailySeal"
+                label="每日玉印解封仪式"
+                desc="每日首次打开「今日运势」时展现玉印启封动画"
+                @change="store.toggleSkipDailySeal()"
+              />
+            </div>
+            <div class="pref-fluid-row">
+              <FluidToggle
+                :model-value="soundEnabled"
+                label="东方声景（古琴 / 竹签 / 磬音）"
+                desc="翻牌、摇签、游标刻度与揭晓时的清雅音色"
+                @change="store.toggleSound()"
+              />
+            </div>
+            <div class="pref-fluid-row">
+              <FluidToggle
+                :model-value="cursorVfxEnabled"
+                label="鼠标星尘微环（星尘墨韵）"
+                desc="随滑速浮现星尘微粒与交互控件鎏金微环"
+                @change="store.toggleCursorVfx()"
+              />
+            </div>
           </div>
-          <div class="pref-theme-row" style="margin-top: 8px">
-            <button
-              type="button"
-              class="pref-theme-btn"
-              :class="{ active: cursorVfxEnabled }"
-              @click="store.toggleCursorVfx()"
-            >
-              {{ cursorVfxEnabled ? '鼠标星尘微环：已开启' : '鼠标星尘微环：已关闭' }}
-            </button>
+          <div class="pref-theme-row" style="margin-top: 10px">
             <button
               type="button"
               class="pref-theme-btn"
               @click="launchSpotlightTour"
             >
-              启动聚光灯导览 →
+              启动聚光灯功能导览 →
+            </button>
+            <button
+              type="button"
+              class="pref-theme-btn"
+              @click="showSettingsModal = false; showCmdPalette = true"
+            >
+              打开天枢指令台（⌘K）→
             </button>
           </div>
         </div>
@@ -1593,6 +1740,13 @@ function onDrawerLinkClick(e) {
       :has-profile="appProfiles.length > 0"
       @close="showGuideModal = false"
       @navigate="(v) => (v === 'report' ? openReportWithTarget() : onStudioNavClick(v))"
+    />
+
+    <!-- Global ⌘K / Ctrl+K Celestial Command Palette -->
+    <CommandPaletteModal
+      :open="showCmdPalette"
+      @close="showCmdPalette = false"
+      @start-tour="launchSpotlightTour"
     />
 
     <!-- Mobile Native Bottom Tab Bar (< 768px) -->
@@ -3792,6 +3946,239 @@ function onDrawerLinkClick(e) {
 .admin-secret-link:hover {
   color: var(--jade-700);
   text-decoration: underline;
+}
+
+/* Global Command Palette Trigger Pill */
+.cmd-trigger-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cmd-trigger-pill:hover {
+  border-color: rgba(207, 169, 98, 0.58);
+  color: var(--jade-950);
+  box-shadow: 0 2px 10px rgba(27, 99, 92, 0.12);
+}
+
+.cmd-trigger-pill kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-500);
+}
+
+/* 4-Node Horizontal Celestial Deduction Theater */
+.theater-rail {
+  position: relative;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.theater-track-bg {
+  position: absolute;
+  left: 38px;
+  right: 38px;
+  top: 22px;
+  height: 2px;
+  background: var(--border-hairline);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.theater-track-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--jade-700), var(--gold-500));
+  transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theater-nodes {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.theater-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+}
+
+.tn-orb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-strong);
+  color: var(--ink-500);
+  font-size: 10.5px;
+  font-family: var(--font-serif);
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.theater-node.done .tn-orb {
+  background: var(--jade-900);
+  border-color: rgba(232, 208, 148, 0.58);
+  color: #f3e0ae;
+}
+
+.theater-node.running .tn-orb {
+  border-color: var(--gold-500);
+  box-shadow: 0 0 0 4px rgba(207, 169, 98, 0.18);
+}
+
+.tn-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold-500);
+  animation: tnPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes tnPulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.7; }
+  50% { transform: scale(1.25); opacity: 1; }
+}
+
+.tn-lbl {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-500);
+}
+
+.theater-node.done .tn-lbl,
+.theater-node.running .tn-lbl {
+  color: var(--ink-900);
+  font-weight: 600;
+}
+
+.theater-findings-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 10px;
+}
+
+.tf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-600);
+  max-width: 100%;
+}
+
+.tf-chip strong {
+  color: var(--jade-800);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.tf-chip span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+
+.tf-chip.warn {
+  border-color: rgba(196, 81, 63, 0.35);
+  color: var(--cinnabar-600);
+}
+
+/* Cross-Studio Actionable Bridges */
+.studio-bridges-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.sb-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-500);
+  letter-spacing: 0.04em;
+}
+
+.studio-bridge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(207, 169, 98, 0.42);
+  background: linear-gradient(135deg, rgba(27, 99, 92, 0.1), rgba(207, 169, 98, 0.1));
+  color: var(--jade-950);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.studio-bridge-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--gold-500);
+  box-shadow: 0 4px 12px rgba(207, 169, 98, 0.18);
+}
+
+.sbb-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--jade-900);
+  color: #f3e0ae;
+  font-weight: 600;
+}
+
+.pref-fluid-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pref-fluid-row {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+@media (max-width: 640px) {
+  .cmd-trigger-pill span,
+  .cmd-trigger-pill kbd {
+    display: none;
+  }
+  .theater-track-bg {
+    left: 24px;
+    right: 24px;
+  }
 }
 
 @media print {

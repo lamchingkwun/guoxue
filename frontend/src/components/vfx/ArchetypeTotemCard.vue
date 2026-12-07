@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { charStyle } from '../../utils/wuxing.js';
 import { buildSoulArchetype } from '../../utils/psychology.js';
 import BorderBeam from './BorderBeam.vue';
+import BlurText from './BlurText.vue';
 import { playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const props = defineProps({
@@ -128,7 +129,9 @@ function toggleFlip() {
             </div>
           </div>
 
-          <blockquote class="tb-mantra">「{{ archetype?.mantra }}」</blockquote>
+          <blockquote class="tb-mantra">
+            「<BlurText :text="archetype?.mantra || ''" :disabled="motionLevel === 'minimal'" :delay-ms="55" :step-ms="32" />」
+          </blockquote>
           <p class="tb-balance">{{ archetype?.balanceTip }}</p>
         </section>
       </Transition>

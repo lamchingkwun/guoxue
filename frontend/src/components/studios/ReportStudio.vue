@@ -1,6 +1,8 @@
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { storeToRefs } from 'pinia';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useAgentStore } from '../../stores/agent.js';
 import { charStyle } from '../../utils/wuxing.js';
 import ChineseBirthPicker from '../common/ChineseBirthPicker.vue';
@@ -8,6 +10,9 @@ import CityPicker from '../common/CityPicker.vue';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
 import ArchetypeTotemCard from '../vfx/ArchetypeTotemCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
+import MagneticActionBtn from '../vfx/MagneticActionBtn.vue';
+
+gsap.registerPlugin(ScrollTrigger);
 
 const props = defineProps({
   pendingTarget: { type: Object, default: null },
@@ -36,6 +41,57 @@ const activeMonthNo = ref(null);
 const expandedCitations = ref({});
 const showShare = ref(false);
 const shareData = ref(null);
+const repPageEl = ref(null);
+const reportArticleEl = ref(null);
+let gsapCtx = null;
+
+async function initScrollChoreography() {
+  if (gsapCtx) {
+    gsapCtx.revert();
+    gsapCtx = null;
+  }
+  await nextTick();
+  if (!report.value || !repPageEl.value || !reportArticleEl.value) return;
+  if (motionLevel.value === 'minimal') return;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+  // Per gsap-skills discipline: scoped gsap.context() + GPU-only y/opacity + explicit .rep-page scroller + revert on unmount
+  gsapCtx = gsap.context(() => {
+    const sections = reportArticleEl.value.querySelectorAll('.charts-row, .heatmap-card, .chapter-card');
+    sections.forEach((sec) => {
+      gsap.from(sec, {
+        y: 22,
+        opacity: 0,
+        duration: 0.54,
+        ease: 'power3.out',
+        immediateRender: false,
+        clearProps: 'transform,opacity',
+        scrollTrigger: {
+          trigger: sec,
+          scroller: repPageEl.value,
+          start: 'top 92%',
+          once: true,
+        },
+      });
+    });
+  }, reportArticleEl.value);
+  ScrollTrigger.refresh();
+}
+
+watch(
+  [() => report.value?.id || report.value?.headline || '', motionLevel],
+  () => {
+    initScrollChoreography();
+  },
+);
+
+onBeforeUnmount(() => {
+  if (gsapCtx) {
+    gsapCtx.revert();
+    gsapCtx = null;
+  }
+});
 
 const currentYear = new Date().getFullYear();
 const YEAR_OPTIONS = [currentYear - 1, currentYear, currentYear + 1, currentYear + 2];
@@ -334,7 +390,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="rep-page">
+  <div ref="repPageEl" class="rep-page">
     <div class="rep-inner">
       <!-- Top Control Bar (hidden on print) -->
       <section class="rep-toolbar-card no-print">
@@ -380,12 +436,20 @@ onMounted(async () => {
             </select>
           </div>
 
-          <button type="button" class="btn-solid gen-btn" :disabled="loading" @click="runGenerateReport">
+          <MagneticActionBtn
+            variant="gold"
+            :state="loading ? 'loading' : 'idle'"
+            loading-text="正在生成报告…"
+            :disabled="loading"
+            :magnetic="motionLevel !== 'minimal'"
+            class="gen-btn"
+            @click="runGenerateReport"
+          >
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M12 3v3M12 18v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M3 12h3M18 12h3M4.9 19.1L7 17M17 7l2.1-2.1" stroke-linecap="round" />
             </svg>
-            <span>{{ loading ? '正在生成报告…' : '一键生成全景报告' }}</span>
-          </button>
+            <span>一键生成全景报告</span>
+          </MagneticActionBtn>
         </div>
 
         <!-- Expandable Custom Birth Form -->
@@ -446,7 +510,7 @@ onMounted(async () => {
       </section>
 
       <!-- Full Editorial Magazine Report -->
-      <article v-else-if="report" class="report-article">
+      <article v-else-if="report" ref="reportArticleEl" class="report-article">
         <!-- 1. 3D Double-Sided Collectible Holographic Soul Archetype Totem Card -->
         <ArchetypeTotemCard
           :report="report"

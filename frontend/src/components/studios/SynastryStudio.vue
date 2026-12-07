@@ -9,6 +9,8 @@ import ShareCardModal from '../visuals/ShareCardModal.vue';
 import CityPicker from '../common/CityPicker.vue';
 import SynastryGravityChart from '../visuals/SynastryGravityChart.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
+import MagneticActionBtn from '../vfx/MagneticActionBtn.vue';
+import MagicBentoGroup from '../vfx/MagicBentoGroup.vue';
 import { burstGoldDust } from '../../utils/vfx/celebrate.js';
 import { playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
@@ -250,9 +252,16 @@ function openShare() {
         <div v-if="errorText" class="err-box">{{ errorText }}</div>
 
         <div class="form-submit-row">
-          <button type="submit" class="btn-solid" :disabled="loading">
-            {{ loading ? '正在计算双盘相位与合参…' : '开始双人合盘对照' }}
-          </button>
+          <MagneticActionBtn
+            type="submit"
+            variant="gold"
+            :state="loading ? 'loading' : 'idle'"
+            loading-text="正在计算双盘相位与合参…"
+            :disabled="loading"
+            :magnetic="motionLevel !== 'minimal'"
+          >
+            开始双人合盘对照
+          </MagneticActionBtn>
         </div>
       </form>
 
@@ -318,7 +327,7 @@ function openShare() {
             <button type="button" class="btn-outline sm" @click="openShare">生成双星引力海报</button>
           </div>
 
-          <div class="nvc-grid">
+          <MagicBentoGroup class="nvc-grid" :disabled="motionLevel === 'minimal'">
             <article v-for="(tr, idx) in synPsych.translators" :key="idx" class="nvc-card">
               <div class="nvc-scene">{{ tr.scene }}</div>
               <div class="nvc-cue">{{ tr.astroCue }}</div>
@@ -335,7 +344,7 @@ function openShare() {
                 <p>{{ tr.script }}</p>
               </div>
             </article>
-          </div>
+          </MagicBentoGroup>
         </section>
 
         <!-- Dual Vertical Pillars Comparison -->

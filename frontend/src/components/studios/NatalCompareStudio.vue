@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, nextTick } from 'vue';
+import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import gsap from 'gsap';
 import { useAgentStore } from '../../stores/agent.js';
@@ -9,6 +9,9 @@ import ZiweiGridChart from '../visuals/ZiweiGridChart.vue';
 import WuxingRadarChart from '../visuals/WuxingRadarChart.vue';
 import CityPicker from '../common/CityPicker.vue';
 import ChineseBirthPicker from '../common/ChineseBirthPicker.vue';
+import FluidToggle from '../vfx/FluidToggle.vue';
+import MagneticActionBtn from '../vfx/MagneticActionBtn.vue';
+import VernierScrubber from '../vfx/VernierScrubber.vue';
 import { playBronzeBell } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat', 'open-fortune', 'open-report']);
@@ -33,11 +36,51 @@ const lateZiNextDay = ref(false);
 const dstAdjust = ref(false);
 
 const loading = ref(false);
+const recalibrating = ref(false);
 const errorText = ref('');
 const result = ref(null);
 const pendingSave = ref(null);
 const permSavedMsg = ref('');
 const savingPerm = ref(false);
+let shichenTimer = null;
+
+// 12 Traditional Chinese Shichen for real-time What-If birth-hour Vernier calibration
+const SHICHEN_STOPS = [
+  { label: '子时', sub: '23:00–00:59', shortSub: '00时', badge: '夜半', sampleTime: '00:00' },
+  { label: '丑时', sub: '01:00–02:59', shortSub: '02时', badge: '鸡鸣', sampleTime: '02:00' },
+  { label: '寅时', sub: '03:00–04:59', shortSub: '04时', badge: '平旦', sampleTime: '04:00' },
+  { label: '卯时', sub: '05:00–06:59', shortSub: '06时', badge: '日出', sampleTime: '06:00' },
+  { label: '辰时', sub: '07:00–08:59', shortSub: '08时', badge: '食时', sampleTime: '08:00' },
+  { label: '巳时', sub: '09:00–10:59', shortSub: '10时', badge: '隅中', sampleTime: '10:00' },
+  { label: '午时', sub: '11:00–12:59', shortSub: '12时', badge: '日中', sampleTime: '12:00' },
+  { label: '未时', sub: '13:00–14:59', shortSub: '14时', badge: '日昳', sampleTime: '14:00' },
+  { label: '申时', sub: '15:00–16:59', shortSub: '16时', badge: '哺时', sampleTime: '16:00' },
+  { label: '酉时', sub: '17:00–18:59', shortSub: '18时', badge: '日入', sampleTime: '18:00' },
+  { label: '戌时', sub: '19:00–20:59', shortSub: '20时', badge: '黄昏', sampleTime: '20:00' },
+  { label: '亥时', sub: '21:00–22:59', shortSub: '22时', badge: '人定', sampleTime: '22:00' },
+];
+
+const activeShichenIdx = computed(() => {
+  const raw = String(birthTime.value || '08:00');
+  const hour = Number.parseInt(raw.split(':')[0], 10);
+  if (Number.isNaN(hour)) return 4;
+  return Math.floor(((hour + 1) % 24) / 2);
+});
+
+function onScrubShichen(idx) {
+  const stop = SHICHEN_STOPS[idx];
+  if (!stop) return;
+  timeUnknown.value = false;
+  birthTime.value = stop.sampleTime;
+  if (shichenTimer) clearTimeout(shichenTimer);
+  shichenTimer = setTimeout(() => {
+    runCalculate({ silentAnim: true });
+  }, 220);
+}
+
+onBeforeUnmount(() => {
+  if (shichenTimer) clearTimeout(shichenTimer);
+});
 
 // Birth-Hour Calibration Modal State
 const showCalibrate = ref(false);
@@ -87,7 +130,8 @@ const astroPlanetRows = computed(() => {
     }));
 });
 
-async function runCalculate() {
+async function runCalculate(opts = {}) {
+  const silentAnim = Boolean(opts && opts.silentAnim);
   errorText.value = '';
   pendingSave.value = null;
   permSavedMsg.value = '';
@@ -95,7 +139,11 @@ async function runCalculate() {
     errorText.value = '请填写出生日期。';
     return;
   }
-  loading.value = true;
+  if (silentAnim) {
+    recalibrating.value = true;
+  } else {
+    loading.value = true;
+  }
   try {
     const data = await store.calcNatalDirect({
       calendar: calendar.value,
@@ -112,22 +160,25 @@ async function runCalculate() {
       dst_adjust: dstAdjust.value,
     });
     result.value = data;
-    playBronzeBell();
-    if (motionLevel.value !== 'minimal') {
-      await nextTick();
-      const panels = resultStackEl.value?.querySelectorAll('.panel-card');
-      if (panels?.length) {
-        gsap.fromTo(
-          panels,
-          { opacity: 0, y: 18 },
-          { opacity: 1, y: 0, duration: 0.5, stagger: 0.08, ease: 'power3.out', clearProps: 'transform' },
-        );
+    if (!silentAnim) {
+      playBronzeBell();
+      if (motionLevel.value !== 'minimal') {
+        await nextTick();
+        const panels = resultStackEl.value?.querySelectorAll('.panel-card');
+        if (panels?.length) {
+          gsap.fromTo(
+            panels,
+            { opacity: 0, y: 18 },
+            { opacity: 1, y: 0, duration: 0.5, stagger: 0.08, ease: 'power3.out', clearProps: 'transform' },
+          );
+        }
       }
     }
   } catch (err) {
     errorText.value = err.message || '排盘失败，请核对出生信息。';
   } finally {
     loading.value = false;
+    recalibrating.value = false;
   }
 }
 
@@ -295,9 +346,16 @@ function askAiDeepReading() {
             <label class="check-inline"><input v-model="includeBazi" type="checkbox" /><span>八字</span></label>
             <label class="check-inline"><input v-model="includeZiwei" type="checkbox" /><span>紫微</span></label>
             <label class="check-inline"><input v-model="includeAstro" type="checkbox" /><span>占星</span></label>
-            <button class="btn-solid" type="submit" :disabled="loading || (!includeBazi && !includeAstro && !includeZiwei)">
-              {{ loading ? '排盘中…' : '立即排盘' }}
-            </button>
+            <MagneticActionBtn
+              type="submit"
+              variant="gold"
+              :state="loading ? 'loading' : 'idle'"
+              loading-text="排盘中…"
+              :disabled="loading || (!includeBazi && !includeAstro && !includeZiwei)"
+              :magnetic="motionLevel !== 'minimal'"
+            >
+              立即排盘
+            </MagneticActionBtn>
           </div>
         </div>
       </div>
@@ -319,27 +377,27 @@ function askAiDeepReading() {
           </svg>
         </button>
         <div v-if="showAdvanced" class="adv-panel">
-          <label class="adv-check">
-            <input v-model="useTrueSolarTime" type="checkbox" />
-            <span>
-              <strong>开启经度真太阳时</strong>
-              <em>按出生城市经度相对东经 120° 自动修正分钟差</em>
-            </span>
-          </label>
-          <label class="adv-check">
-            <input v-model="lateZiNextDay" type="checkbox" />
-            <span>
-              <strong>晚子时（23:00–23:59）日柱算次日</strong>
-              <em>关闭时采用早晚子时法（日柱不换、时干按次日五鼠遁）</em>
-            </span>
-          </label>
-          <label class="adv-check">
-            <input v-model="dstAdjust" type="checkbox" />
-            <span>
-              <strong>夏令时校正（-1 小时）</strong>
-              <em>适用于 1986–1991 年中国夏令时期间或海外夏令时出生</em>
-            </span>
-          </label>
+          <div class="adv-check">
+            <FluidToggle
+              v-model="useTrueSolarTime"
+              label="开启经度真太阳时"
+              desc="按出生城市经度相对东经 120° 自动修正分钟差"
+            />
+          </div>
+          <div class="adv-check">
+            <FluidToggle
+              v-model="lateZiNextDay"
+              label="晚子时（23:00–23:59）日柱算次日"
+              desc="关闭时采用早晚子时法（日柱不换、时干按次日五鼠遁）"
+            />
+          </div>
+          <div class="adv-check">
+            <FluidToggle
+              v-model="dstAdjust"
+              label="夏令时校正（-1 小时）"
+              desc="适用于 1986–1991 年中国夏令时期间或海外夏令时出生"
+            />
+          </div>
         </div>
       </div>
 
@@ -390,6 +448,26 @@ function askAiDeepReading() {
         </div>
         <div v-else class="muted-text">已取消保存</div>
       </div>
+
+      <!-- Real-Time 12-Shichen Birth-Hour Calibration Sandbox (What-If Vernier) -->
+      <section class="shichen-sandbox-card" :class="{ syncing: recalibrating }">
+        <div class="ssb-top">
+          <div class="ssb-pills">
+            <span class="ssb-pill">时柱：<strong>{{ result.bazi?.bazi?.time || '未知' }}</strong></span>
+            <span v-if="result.ziwei" class="ssb-pill">紫微命宫：<strong>{{ result.ziwei.ming_summary }}</strong></span>
+            <span v-if="result.astro?.summary?.asc_sign" class="ssb-pill">西洋上升：<strong>{{ result.astro.summary.asc_sign }}</strong></span>
+            <span v-if="recalibrating" class="ssb-sync-tag">同步定盘中…</span>
+          </div>
+        </div>
+        <VernierScrubber
+          :items="SHICHEN_STOPS"
+          :model-value="activeShichenIdx"
+          title="十二时辰精密定盘游标"
+          hint="拖动切换相邻时辰，实时对照时柱、紫微命宫与西洋上升变化"
+          :motion-level="motionLevel"
+          @update:model-value="onScrubShichen"
+        />
+      </section>
 
       <!-- 1. Bazi & Astro Side-by-Side Grid -->
       <div class="dual-grid">
@@ -1329,5 +1407,52 @@ function askAiDeepReading() {
   .gz-cell {
     font-size: 16px;
   }
+}
+
+.shichen-sandbox-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  transition: opacity 0.2s ease;
+}
+
+.shichen-sandbox-card.syncing {
+  opacity: 0.88;
+}
+
+.ssb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ssb-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ssb-pill {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-600);
+}
+
+.ssb-pill strong {
+  color: var(--jade-900);
+  font-family: var(--font-serif);
+}
+
+.ssb-sync-tag {
+  font-size: 11.5px;
+  color: var(--gold-500);
+  font-weight: 600;
 }
 </style>

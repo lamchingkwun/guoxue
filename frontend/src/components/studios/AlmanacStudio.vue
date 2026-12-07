@@ -4,6 +4,8 @@ import { storeToRefs } from 'pinia';
 import gsap from 'gsap';
 import { useAgentStore } from '../../stores/agent.js';
 import BorderBeam from '../vfx/BorderBeam.vue';
+import FluidToggle from '../vfx/FluidToggle.vue';
+import MagneticActionBtn from '../vfx/MagneticActionBtn.vue';
 import { playBambooClick, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat']);
@@ -147,19 +149,29 @@ function askAiAlmanac() {
         </div>
 
         <div class="field checks-col">
-          <label class="check-inline">
-            <input v-model="useSessionBazi" type="checkbox" :disabled="!sessionSummary?.has_profile" />
-            <span>{{ sessionSummary?.has_profile ? '结合当前命盘核查冲煞' : '结合命盘（请先排盘）' }}</span>
-          </label>
-          <label class="check-inline">
-            <input v-model="wantCastMeihua" type="checkbox" :disabled="!targetTime" />
-            <span>附梅花易数时间起卦（需选时刻）</span>
-          </label>
+          <FluidToggle
+            v-model="useSessionBazi"
+            :disabled="!sessionSummary?.has_profile"
+            :label="sessionSummary?.has_profile ? '结合当前命盘核查冲煞' : '结合命盘（请先排盘）'"
+          />
+          <FluidToggle
+            v-model="wantCastMeihua"
+            :disabled="!targetTime"
+            label="附梅花易数时间起卦（需选时刻）"
+          />
         </div>
 
-        <button class="btn-solid" type="submit" :disabled="loading" style="align-self: flex-end">
-          {{ loading ? '查询中…' : '查询黄历' }}
-        </button>
+        <MagneticActionBtn
+          type="submit"
+          variant="gold"
+          :state="loading ? 'loading' : 'idle'"
+          loading-text="查询中…"
+          :disabled="loading"
+          :magnetic="motionLevel !== 'minimal'"
+          style="align-self: flex-end"
+        >
+          查询黄历
+        </MagneticActionBtn>
       </div>
 
       <div class="act-row">

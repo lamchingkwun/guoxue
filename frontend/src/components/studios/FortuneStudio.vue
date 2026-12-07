@@ -5,6 +5,7 @@ import { useAgentStore } from '../../stores/agent.js';
 import { charColor } from '../../utils/wuxing.js';
 import DayunMountainChart from '../visuals/DayunMountainChart.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
+import VernierScrubber from '../vfx/VernierScrubber.vue';
 import { playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat', 'open-natal']);
@@ -39,6 +40,15 @@ const activeDayunIdx = computed(() => {
   const idx = list.findIndex((d) => d.index === activeDayun.value?.index);
   return idx >= 0 ? idx : 0;
 });
+
+const dayunVernierItems = computed(() =>
+  (bz.value?.dayun_list || []).map((dy) => ({
+    label: dy.ganzhi,
+    sub: `${dy.start_age}–${dy.end_age}岁 (${dy.start_year}–${dy.end_year})`,
+    shortSub: `${dy.start_age}岁`,
+    badge: dy.ten_god,
+  })),
+);
 
 function onMountainSelect(idx) {
   const dy = bz.value?.dayun_list?.[idx];
@@ -339,6 +349,16 @@ onMounted(() => {
               </div>
               <span class="meta-pill">{{ bz.direction }} · {{ bz.start_age_detail }}</span>
             </div>
+
+            <VernierScrubber
+              v-if="dayunVernierItems.length > 1"
+              :items="dayunVernierItems"
+              :model-value="activeDayunIdx"
+              title="八十年大运游标尺"
+              hint="左右拖动刻度或按 ← → 键精密巡航各十年大运"
+              :motion-level="motionLevel"
+              @update:model-value="onMountainSelect"
+            />
 
             <DayunMountainChart
               v-if="bz.dayun_list?.length"
