@@ -50,4 +50,6 @@ jobs:
           pip install fastapi uvicorn pydantic pydantic-settings httpx pytest pytest-asyncio jieba rank-bm25 scikit-learn scipy PyYAML python-dotenv requests tzdata
 
       - name: Run backend API contract suite
-        run: pytest -q tests/test_api_contracts.py
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -v tests/test_api_contracts.py
