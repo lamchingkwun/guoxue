@@ -1,11 +1,15 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, nextTick } from 'vue';
 import { storeToRefs } from 'pinia';
+import gsap from 'gsap';
 import { useAgentStore } from '../../stores/agent.js';
+import BorderBeam from '../vfx/BorderBeam.vue';
+import { playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat']);
 const store = useAgentStore();
-const { sessionSummary } = storeToRefs(store);
+const { sessionSummary, motionLevel } = storeToRefs(store);
+const heroCardEl = ref(null);
 
 const targetDate = ref(new Date().toISOString().slice(0, 10));
 const targetTime = ref('');
@@ -50,6 +54,17 @@ async function runQuery() {
       use_session_bazi: useSessionBazi.value,
       want_cast_meihua: wantCastMeihua.value && Boolean(targetTime.value),
     });
+    playGuqinPluck(1);
+    if (motionLevel.value !== 'minimal') {
+      await nextTick();
+      if (heroCardEl.value) {
+        gsap.fromTo(
+          heroCardEl.value,
+          { rotateX: -12, y: -8, opacity: 0.45, transformPerspective: 900 },
+          { rotateX: 0, y: 0, opacity: 1, duration: 0.42, ease: 'power3.out', clearProps: 'transform' },
+        );
+      }
+    }
   } catch (err) {
     errorText.value = err.message || '查询失败，请核对日期范围（1900–2100）。';
   } finally {
@@ -155,10 +170,14 @@ function askAiAlmanac() {
     </form>
 
     <div v-if="result" class="result-stack">
-      <!-- Summary Hero Card -->
-      <section class="hero-card">
+      <!-- Summary Hero Tear-Calendar Card -->
+      <section ref="heroCardEl" class="hero-card almanac-tear-card">
+        <BorderBeam :active="motionLevel === 'rich'" :duration="9" color-from="#cfa962" color-via="#1b635c" />
         <div class="hero-left">
-          <div class="solar-big">{{ result.almanac.solar }}</div>
+          <div class="solar-seal-row">
+            <div class="solar-big">{{ result.almanac.solar }}</div>
+            <span class="cinnabar-seal">{{ result.almanac.zhixing }}日</span>
+          </div>
           <div class="lunar-line">
             农历 {{ result.almanac.lunar.label }}（{{ result.almanac.lunar.year_ganzhi }}年 · {{ result.almanac.lunar.month_ganzhi }}月 · {{ result.almanac.lunar.day_ganzhi }}日）
           </div>
@@ -353,10 +372,34 @@ function askAiAlmanac() {
 .studio-form,
 .panel-card,
 .hero-card {
+  position: relative;
+  overflow: hidden;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   padding: 16px 20px;
+}
+
+.solar-seal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cinnabar-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
+  border: 1.5px solid #ad3933;
+  color: #ad3933;
+  border-radius: 6px;
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: rgba(173, 57, 51, 0.06);
 }
 
 .studio-form {

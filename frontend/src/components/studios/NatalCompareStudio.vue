@@ -1,14 +1,20 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, nextTick } from 'vue';
+import { storeToRefs } from 'pinia';
+import gsap from 'gsap';
 import { useAgentStore } from '../../stores/agent.js';
 import { charStyle } from '../../utils/wuxing.js';
 import AstroWheelSvg from '../visuals/AstroWheelSvg.vue';
 import ZiweiGridChart from '../visuals/ZiweiGridChart.vue';
+import WuxingRadarChart from '../visuals/WuxingRadarChart.vue';
 import CityPicker from '../common/CityPicker.vue';
 import ChineseBirthPicker from '../common/ChineseBirthPicker.vue';
+import { playBronzeBell } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat', 'open-fortune', 'open-report']);
 const store = useAgentStore();
+const { theme, motionLevel } = storeToRefs(store);
+const resultStackEl = ref(null);
 
 const calendar = ref('solar');
 const birthDate = ref('1998-05-12');
@@ -106,6 +112,18 @@ async function runCalculate() {
       dst_adjust: dstAdjust.value,
     });
     result.value = data;
+    playBronzeBell();
+    if (motionLevel.value !== 'minimal') {
+      await nextTick();
+      const panels = resultStackEl.value?.querySelectorAll('.panel-card');
+      if (panels?.length) {
+        gsap.fromTo(
+          panels,
+          { opacity: 0, y: 18 },
+          { opacity: 1, y: 0, duration: 0.5, stagger: 0.08, ease: 'power3.out', clearProps: 'transform' },
+        );
+      }
+    }
   } catch (err) {
     errorText.value = err.message || '排盘失败，请核对出生信息。';
   } finally {
@@ -328,8 +346,22 @@ function askAiDeepReading() {
       <div v-if="errorText" class="err-banner">{{ errorText }}</div>
     </form>
 
+    <!-- Celestial Compass Calibration Overlay while Calculating -->
+    <div v-if="loading" class="compass-loading">
+      <div class="compass-ring" aria-hidden="true">
+        <svg viewBox="0 0 120 120" width="84" height="84" fill="none">
+          <circle cx="60" cy="60" r="52" stroke="var(--jade-700)" stroke-width="1.4" stroke-dasharray="4 6" class="spin-cw" />
+          <circle cx="60" cy="60" r="38" stroke="#cfa962" stroke-width="1.2" stroke-dasharray="8 4" class="spin-ccw" />
+          <circle cx="60" cy="60" r="22" stroke="var(--jade-700)" stroke-width="1.5" opacity="0.55" />
+          <path d="M60 18v84M18 60h84" stroke="var(--border-strong)" stroke-width="1" />
+          <circle cx="60" cy="60" r="5" fill="#cfa962" />
+        </svg>
+      </div>
+      <strong>正在校准真太阳时 · 同步推演八字、占星与紫微十二宫…</strong>
+    </div>
+
     <!-- Results Stack -->
-    <div v-if="result" class="result-stack">
+    <div v-if="result" ref="resultStackEl" class="result-stack">
       <!-- Action Strip -->
       <div class="result-toolbar">
         <button class="btn-solid" @click="askAiDeepReading">AI 深度典籍解读</button>
@@ -417,7 +449,7 @@ function askAiDeepReading() {
             </table>
           </div>
 
-          <!-- Five Elements Bars -->
+          <!-- Five Elements Interactive Radar + Bars -->
           <div class="sub-block">
             <div class="sub-title">
               <span>五行力量分布（加权）</span>
@@ -425,6 +457,7 @@ function askAiDeepReading() {
                 月令 {{ result.bazi.wangshuai_inputs.month_zhi }}月（{{ result.bazi.wangshuai_inputs.de_ling ? '日主得令' : '日主不得令' }}）· 旬空 {{ result.bazi.xun_kong }}
               </span>
             </div>
+            <WuxingRadarChart :strength="result.bazi.wangshuai_inputs.wuxing_strength" :theme="theme" />
             <div class="wx-bars">
               <div v-for="wx in WUXING_META" :key="wx.key" class="wx-row">
                 <span class="wx-name">{{ wx.key }}</span>
@@ -596,6 +629,29 @@ function askAiDeepReading() {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.compass-loading {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--jade-950);
+  font-size: 13.5px;
+}
+
+.spin-cw {
+  transform-origin: 60px 60px;
+  animation: spin-slow 9s linear infinite;
+}
+
+.spin-ccw {
+  transform-origin: 60px 60px;
+  animation: spin-slow 6s linear infinite reverse;
 }
 
 .studio-head {

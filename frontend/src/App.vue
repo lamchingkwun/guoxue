@@ -16,6 +16,9 @@ import ProfileCenterStudio from './components/studios/ProfileCenterStudio.vue';
 import KnowledgeStudio from './components/studios/KnowledgeStudio.vue';
 import OnboardingWizard from './components/modals/OnboardingWizard.vue';
 import SiteGuideModal from './components/modals/SiteGuideModal.vue';
+import SpotlightCard from './components/vfx/SpotlightCard.vue';
+import BorderBeam from './components/vfx/BorderBeam.vue';
+import { startSiteSpotlightTour } from './utils/vfx/siteTour.js';
 import AdminDashboardStudio from './components/admin/AdminDashboardStudio.vue';
 import ChatRichCard from './components/chat/ChatRichCard.vue';
 
@@ -29,6 +32,8 @@ const {
   showRightPanel,
   sidebarCollapsed,
   theme,
+  motionLevel,
+  soundEnabled,
   persona,
   appProfiles,
   savedReports,
@@ -294,6 +299,16 @@ function onOnboardingComplete() {
   activeView.value = 'daily';
 }
 
+function launchSpotlightTour() {
+  showSettingsModal.value = false;
+  mobileDrawerOpen.value = false;
+  startSiteSpotlightTour({
+    onSwitchView: (v) => {
+      activeView.value = v;
+    },
+  });
+}
+
 function toggleSidebarOrMobile() {
   if (window.innerWidth <= 768) {
     mobileDrawerOpen.value = !mobileDrawerOpen.value;
@@ -480,7 +495,7 @@ function onDrawerLinkClick(e) {
 
       <div class="sidebar-scroll">
         <!-- Interactive Domain Studios -->
-        <nav class="side-group" aria-label="交互工作台">
+        <nav class="side-group" aria-label="交互工作台" data-tour="sidebar-studios">
           <div class="group-title">工作台</div>
           <button
             v-for="item in STUDIO_ITEMS"
@@ -627,8 +642,25 @@ function onDrawerLinkClick(e) {
             <span>AI 对话</span>
           </button>
         </div>
-        <div class="topbar-right">
+        <div class="topbar-right" data-tour="topbar-controls">
           <span class="notice-pill">民俗文化学习与自我反思 · 非科学预测</span>
+          <button
+            type="button"
+            class="theme-toggle-btn"
+            :class="{ 'sound-on': soundEnabled }"
+            :title="soundEnabled ? '关闭东方声景（古琴/磬音）' : '开启东方声景（翻牌/摇签/磬音）'"
+            @click="store.toggleSound()"
+          >
+            <svg v-if="soundEnabled" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M11 5L6 9H3v6h3l5 4V5z" stroke-linejoin="round" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" stroke-linecap="round" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M11 5L6 9H3v6h3l5 4V5z" stroke-linejoin="round" />
+              <path d="M22 9l-6 6M16 9l6 6" stroke-linecap="round" />
+            </svg>
+            <span>{{ soundEnabled ? '声景开' : '声景' }}</span>
+          </button>
           <button
             type="button"
             class="theme-toggle-btn"
@@ -781,9 +813,12 @@ function onDrawerLinkClick(e) {
                 </div>
 
                 <div class="prompt-grid">
-                  <button
+                  <SpotlightCard
                     v-for="card in welcomePrompts"
                     :key="card.title"
+                    tag="button"
+                    tone="jade"
+                    :disabled="motionLevel === 'minimal'"
                     class="prompt-card"
                     @click="onPromptCard(card)"
                   >
@@ -792,7 +827,7 @@ function onDrawerLinkClick(e) {
                       <span v-if="card.tag" class="prompt-card-tag">{{ card.tag }}</span>
                     </div>
                     <div class="prompt-card-desc">{{ card.desc }}</div>
-                  </button>
+                  </SpotlightCard>
                 </div>
               </div>
 
@@ -816,6 +851,7 @@ function onDrawerLinkClick(e) {
                     <div class="ai-body">
                       <!-- Dynamic Inline Workflow Accordion -->
                       <div class="workflow-box" :class="{ running: msg.streaming, expanded: msg.workflowExpanded }">
+                        <BorderBeam :active="msg.streaming && motionLevel !== 'minimal'" :duration="4.5" />
                         <button
                           class="workflow-header"
                           type="button"
@@ -1342,6 +1378,48 @@ function onDrawerLinkClick(e) {
               @click="theme = 'dark'"
             >
               玄夜墨玉（护眼暗黑）
+            </button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label>视觉动效与交互强度</label>
+          <div class="pref-motion-row">
+            <button
+              v-for="ml in [
+                { key: 'rich', label: '极致炫彩', sub: 'WebGL 丝绸星海 + 3D 视差 + 鎏金粒子' },
+                { key: 'balanced', label: '流畅适中', sub: '柔和视差与轻动效，兼顾续航' },
+                { key: 'minimal', label: '极简省电', sub: '关闭粒子与 3D 动效，极致轻快' },
+              ]"
+              :key="ml.key"
+              type="button"
+              class="pref-motion-btn"
+              :class="{ active: motionLevel === ml.key }"
+              @click="motionLevel = ml.key"
+            >
+              <strong>{{ ml.label }}</strong>
+              <span>{{ ml.sub }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label>沉浸声景与聚光灯导览</label>
+          <div class="pref-theme-row">
+            <button
+              type="button"
+              class="pref-theme-btn"
+              :class="{ active: soundEnabled }"
+              @click="store.toggleSound()"
+            >
+              {{ soundEnabled ? '东方声景：已开启' : '东方声景：静音' }}
+            </button>
+            <button
+              type="button"
+              class="pref-theme-btn"
+              @click="launchSpotlightTour"
+            >
+              启动交互聚光灯导览 →
             </button>
           </div>
         </div>
@@ -2115,6 +2193,7 @@ function onDrawerLinkClick(e) {
 
 /* Dynamic Inline Workflow Box */
 .workflow-box {
+  position: relative;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
@@ -3420,6 +3499,51 @@ function onDrawerLinkClick(e) {
   background: var(--jade-50);
   color: var(--jade-950);
   font-weight: 600;
+}
+
+.pref-motion-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pref-motion-btn {
+  text-align: left;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  border-radius: 10px;
+  padding: 9px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.pref-motion-btn strong {
+  font-size: 12.5px;
+  color: var(--ink-900);
+}
+
+.pref-motion-btn span {
+  font-size: 10.8px;
+  line-height: 1.4;
+  color: var(--ink-500);
+}
+
+.pref-motion-btn.active {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+}
+
+.pref-motion-btn.active strong {
+  color: var(--jade-950);
+}
+
+.theme-toggle-btn.sound-on {
+  border-color: var(--jade-700);
+  background: var(--jade-50);
+  color: var(--jade-900);
 }
 
 .adv-conn-wrap {

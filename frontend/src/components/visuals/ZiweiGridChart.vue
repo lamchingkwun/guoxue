@@ -52,6 +52,31 @@ const oppositePalace = computed(() => {
 
 const sanfangSet = computed(() => new Set(selectedPalace.value?.sanfang_branches || []));
 
+const sanfangLines = computed(() => {
+  const sel = selectedPalace.value;
+  if (!sel) return [];
+  const fromPos = BRANCH_GRID_POS[sel.branch_idx];
+  if (!fromPos) return [];
+  const cx = (col) => col * 100 - 50;
+  const cy = (row) => row * 100 - 50;
+  const x1 = cx(fromPos.col);
+  const y1 = cy(fromPos.row);
+  const oppIdx = (sel.branch_idx + 6) % 12;
+  return (sel.sanfang_branches || [])
+    .filter((b) => b !== sel.branch_idx && BRANCH_GRID_POS[b])
+    .map((b) => {
+      const toPos = BRANCH_GRID_POS[b];
+      return {
+        key: `${sel.branch_idx}-${b}`,
+        x1,
+        y1,
+        x2: cx(toPos.col),
+        y2: cy(toPos.row),
+        isOpp: b === oppIdx,
+      };
+    });
+});
+
 function relationTag(bIdx) {
   if (!selectedPalace.value) return '';
   if (bIdx === selectedPalace.value.branch_idx) return '本宫';
@@ -72,6 +97,20 @@ function cellStyle(bIdx) {
 <template>
   <div class="zw-wrap">
     <div class="zw-grid">
+      <!-- Animated Sanfang-Sizheng Geometric Light Beams Overlay -->
+      <svg class="zw-beams-svg" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true">
+        <line
+          v-for="ln in sanfangLines"
+          :key="ln.key"
+          :x1="ln.x1"
+          :y1="ln.y1"
+          :x2="ln.x2"
+          :y2="ln.y2"
+          class="zw-beam-line"
+          :class="{ opp: ln.isOpp }"
+        />
+      </svg>
+
       <!-- 12 Outer Palaces -->
       <button
         v-for="p in ziwei.palaces || []"
@@ -173,6 +212,7 @@ function cellStyle(bIdx) {
 }
 
 .zw-grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: repeat(4, minmax(112px, auto));
@@ -181,6 +221,33 @@ function cellStyle(bIdx) {
   padding: 8px;
   border-radius: 14px;
   border: 1px solid var(--border-hairline);
+}
+
+.zw-beams-svg {
+  position: absolute;
+  inset: 8px;
+  width: calc(100% - 16px);
+  height: calc(100% - 16px);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.zw-beam-line {
+  stroke: rgba(27, 99, 92, 0.42);
+  stroke-width: 1.8;
+  stroke-dasharray: 6 5;
+  animation: zw-dash-flow 14s linear infinite;
+}
+
+.zw-beam-line.opp {
+  stroke: rgba(207, 169, 98, 0.72);
+  stroke-width: 2.1;
+}
+
+@keyframes zw-dash-flow {
+  to {
+    stroke-dashoffset: -120;
+  }
 }
 
 .zw-cell {
@@ -471,6 +538,9 @@ function cellStyle(bIdx) {
 }
 
 @media (max-width: 780px) {
+  .zw-beams-svg {
+    display: none;
+  }
   .zw-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto;

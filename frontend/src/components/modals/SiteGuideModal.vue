@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue';
+import { startSiteSpotlightTour } from '../../utils/vfx/siteTour.js';
 
 defineProps({
   open: { type: Boolean, default: false },
@@ -8,6 +9,13 @@ defineProps({
 
 const emit = defineEmits(['close', 'navigate']);
 const activeTab = ref('quickstart'); // 'quickstart' | 'modules' | 'tips'
+
+function runTour() {
+  emit('close');
+  startSiteSpotlightTour({
+    onSwitchView: (v) => emit('navigate', v),
+  });
+}
 
 const QUICK_STEPS = [
   {
@@ -192,6 +200,7 @@ function go(target) {
       <footer class="gm-foot">
         <span class="gm-note">随时可点击页面顶部栏「使用指南」再次查看本教程</span>
         <div class="gm-foot-acts">
+          <button type="button" class="btn-outline" @click="runTour">启动页面聚光灯导览 →</button>
           <button v-if="!hasProfile" type="button" class="btn-solid" @click="go('profile')">
             立即建立我的主档案
           </button>

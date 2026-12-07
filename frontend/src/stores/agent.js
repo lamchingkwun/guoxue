@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
+import { setSoundEnabled, playGuqinPluck } from '../utils/vfx/soundscape.js';
 
 const STORAGE_KEY_CHATS = 'suanmin_chats_v1';
 const STORAGE_KEY_PROFILE = 'suanmin_active_profile_v1';
@@ -8,6 +9,29 @@ const STORAGE_KEY_ONBOARD = 'suanmin_onboarding_done_v2';
 const STORAGE_KEY_THEME = 'suanmin_theme_v1';
 const STORAGE_KEY_VAULT = 'suanmin_vault_v1';
 const STORAGE_KEY_GUIDE_COLLAPSED = 'suanmin_guide_collapsed_v1';
+const STORAGE_KEY_MOTION = 'suanmin_motion_level_v1';
+const STORAGE_KEY_SOUND = 'suanmin_sound_enabled_v1';
+
+function loadInitialMotion() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_MOTION);
+    if (saved === 'rich' || saved === 'balanced' || saved === 'minimal') return saved;
+  } catch {
+    /* ignore */
+  }
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return 'minimal';
+  }
+  return 'rich';
+}
+
+function loadInitialSound() {
+  try {
+    return localStorage.getItem(STORAGE_KEY_SOUND) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function loadInitialTheme() {
   try {
@@ -111,6 +135,9 @@ export const useAgentStore = defineStore('agent', () => {
   const sidebarCollapsed = ref(false);
   const theme = ref(loadInitialTheme());
   applyThemeToDom(theme.value);
+  const motionLevel = ref(loadInitialMotion());
+  const soundEnabled = ref(loadInitialSound());
+  setSoundEnabled(soundEnabled.value);
   const persona = ref(localStorage.getItem(STORAGE_KEY_PERSONA) || 'companion'); // 'companion' | 'scholar' | 'advisor'
   const readingStyle = computed({
     get: () => persona.value,
@@ -193,6 +220,32 @@ export const useAgentStore = defineStore('agent', () => {
 
   function toggleTheme() {
     theme.value = theme.value === 'dark' ? 'light' : 'dark';
+  }
+
+  watch(motionLevel, (v) => {
+    try {
+      localStorage.setItem(STORAGE_KEY_MOTION, v);
+      if (typeof document !== 'undefined') document.documentElement.dataset.motion = v;
+    } catch {
+      /* ignore */
+    }
+  }, { immediate: true });
+
+  watch(soundEnabled, (v) => {
+    setSoundEnabled(v);
+    try {
+      localStorage.setItem(STORAGE_KEY_SOUND, v ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  });
+
+  function toggleSound() {
+    soundEnabled.value = !soundEnabled.value;
+    if (soundEnabled.value) {
+      setSoundEnabled(true);
+      playGuqinPluck(4);
+    }
   }
 
   const mockDb = ref({
@@ -1228,6 +1281,9 @@ export const useAgentStore = defineStore('agent', () => {
     sidebarCollapsed,
     theme,
     toggleTheme,
+    motionLevel,
+    soundEnabled,
+    toggleSound,
     persona,
     readingStyle,
     appProfiles,

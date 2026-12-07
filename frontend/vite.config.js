@@ -7,6 +7,17 @@ const BASE_PATH = process.env.VITE_BASE_PATH || '/';
 export default defineConfig({
   base: BASE_PATH,
   plugins: [vue()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          echarts: ['echarts'],
+          gsap: ['gsap'],
+          vfx: ['ogl', 'atropos', 'canvas-confetti', 'driver.js'],
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: 5173,

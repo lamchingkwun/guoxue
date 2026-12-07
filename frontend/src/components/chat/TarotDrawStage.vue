@@ -1,5 +1,8 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue';
+import { storeToRefs } from 'pinia';
+import gsap from 'gsap';
+import { useAgentStore } from '../../stores/agent.js';
 import {
   shuffledDeck,
   orientationFromTurns,
@@ -10,6 +13,16 @@ import {
   composeNaturalTarotPrompt,
 } from '../../utils/tarotDeck.js';
 import { getTarotCardMeaning } from '../../utils/tarotMeanings.js';
+import AtroposCard from '../vfx/AtroposCard.vue';
+import BorderBeam from '../vfx/BorderBeam.vue';
+import ShareCardModal from '../visuals/ShareCardModal.vue';
+import { burstGoldDust, hapticTap } from '../../utils/vfx/celebrate.js';
+import { playCardFlip, playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
+
+const store = useAgentStore();
+const { motionLevel } = storeToRefs(store);
+const showTarotShare = ref(false);
+const tarotShareData = ref(null);
 
 const FAN_BATCH_SIZE = 39;
 const FAN_ARC_DEG = 116;
@@ -125,9 +138,25 @@ function buildFan() {
   phase.value = 'orienting';
 }
 
+function animateFanSpread() {
+  if (motionLevel.value === 'minimal' || reduceMotion) return;
+  nextTick(() => {
+    const flips = fanEl.value?.querySelectorAll('button.card .flip');
+    if (!flips?.length) return;
+    gsap.fromTo(
+      flips,
+      { opacity: 0, y: 20 },
+      { opacity: 1, y: 0, duration: 0.36, stagger: 0.008, ease: 'power3.out', clearProps: 'transform,opacity' },
+    );
+  });
+}
+
 function toggleDeckHalf() {
   if (deckMode.value !== 'full78') return;
   deckHalf.value = deckHalf.value === 0 ? 1 : 0;
+  playCardFlip();
+  hapticTap(10);
+  animateFanSpread();
   announce.value = deckHalf.value === 0 ? '已切至完整 78 张牌组的上叠（第 1–39 张）。' : '已切至完整 78 张牌组的下叠（第 40–78 张）。';
 }
 
@@ -135,6 +164,9 @@ function beginDraw() {
   if (!question.value.trim()) return;
   buildFan();
   step.value = 'draw';
+  playCardFlip();
+  hapticTap(12);
+  animateFanSpread();
   announce.value = `已从${deckMode.value === 'major22' ? ' 22 张大阿卡纳' : '完整 78 张韦特牌组'}洗匀开牌，请凭直觉点选三张。`;
 }
 
@@ -153,6 +185,8 @@ async function pick(index, evt) {
   slot.taken = true;
   pending.value = { index, card: slot.card, seedReversed: slot.reversed, turns: 0 };
   phase.value = 'orienting';
+  playCardFlip();
+  hapticTap(10);
 
   announce.value = `已抽出第 ${picks.length + 1} 张，背面朝上，当前方向：${pendingOrientationZh.value}。`;
 
@@ -179,6 +213,8 @@ function flyFromFan(from, rot) {
 function rotate() {
   if (!pending.value || phase.value !== 'orienting') return;
   pending.value.turns += 1;
+  playGuqinPluck(pending.value.turns + 2);
+  hapticTap(8);
   announce.value = `已旋转，当前方向：${pendingOrientationZh.value}。`;
 }
 
@@ -189,6 +225,7 @@ function confirm() {
   const turned = pending.value.turns % 2 === 1;
 
   phase.value = 'revealing';
+  playCardFlip();
   announce.value = `第 ${picks.length + 1} 张翻开：${spread.value.positions[picks.length]} ${card.nameZh} ${reversed ? '逆位' : '正位'}。`;
 
   revealTimer = setTimeout(
@@ -196,6 +233,11 @@ function confirm() {
       picks.push({ card, reversed, turned });
       pending.value = null;
       phase.value = 'orienting';
+      if (picks.length === CARDS_PER_DRAW) {
+        playBronzeBell();
+        hapticTap([14, 30, 18]);
+        burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.5, y: 0.56 } });
+      }
       nextTick(() => {
         if (!done.value) fanEl.value?.querySelector('button.card:not([disabled])')?.focus();
       });
@@ -206,7 +248,24 @@ function confirm() {
 
 function reset() {
   buildFan();
+  playCardFlip();
+  animateFanSpread();
   announce.value = '已重新洗牌，请凭直觉重新抽三张。';
+}
+
+function openTarotShare() {
+  if (!done.value) return;
+  tarotShareData.value = {
+    filename: `tarot-spread-${Date.now().toString(36)}`,
+    posterTheme: 'ink-gold',
+    dateLabel: `韦特 78 牌阵 · ${spread.value.nameZh}`,
+    headline: question.value.trim() || '塔罗三牌阵 · 当下启示',
+    subtitle: picks.map((p, i) => `${spread.value.positions[i]}：${p.card.nameZh}(${p.reversed ? '逆' : '正'})`).join(' · '),
+    body: picks.map((p, i) => `${i + 1}. ${spread.value.positions[i]}「${p.card.nameZh}·${p.reversed ? '逆位' : '正位'}」：${cardBrief(p).text}`).join('\n'),
+    bulletsTitle: '牌阵关键词线索',
+    bullets: picks.map((p, i) => `${spread.value.positions[i]} · ${p.card.nameZh}：${cardBrief(p).tag}`),
+  };
+  showTarotShare.value = true;
 }
 
 function submit() {
@@ -469,22 +528,35 @@ function onFanKey(evt) {
         </div>
       </div>
 
-      <!-- 3 Drawn Card Slots -->
+      <!-- 3 Drawn 3D Holographic Card Slots -->
       <div class="slots" :class="{ compactTop: done }">
         <div v-for="(position, idx) in spread.positions" :key="position" class="slot">
           <div class="slot-label">{{ idx + 1 }}. {{ position }}</div>
-          <div class="slot-card" :class="{ filled: !!picks[idx] }">
-            <div v-if="picks[idx]" class="mini-face">
-              <div class="mini-art" :class="{ reversed: picks[idx].reversed }">
-                <span class="mini-glyph">{{ picks[idx].card.glyph }}</span>
+          <AtroposCard
+            v-if="picks[idx]"
+            :disabled="motionLevel === 'minimal'"
+            :holo="motionLevel !== 'minimal'"
+            :rotate-x-max="14"
+            :rotate-y-max="14"
+            :active-offset="18"
+            class="slot-atropos"
+          >
+            <div class="slot-card filled">
+              <BorderBeam :active="motionLevel === 'rich'" :duration="7" color-from="#cfa962" color-via="#3bb0a4" />
+              <div class="mini-face">
+                <div class="mini-art" :class="{ reversed: picks[idx].reversed }" data-atropos-offset="8">
+                  <span class="mini-glyph">{{ picks[idx].card.glyph }}</span>
+                </div>
+                <strong class="mini-zh" data-atropos-offset="5">{{ picks[idx].card.nameZh }}</strong>
+                <span class="mini-en" data-atropos-offset="3">{{ picks[idx].card.nameEn }}</span>
+                <span class="mini-ori" :class="{ rev: picks[idx].reversed }" data-atropos-offset="4">
+                  {{ picks[idx].reversed ? '逆位' : '正位' }}
+                </span>
               </div>
-              <strong class="mini-zh">{{ picks[idx].card.nameZh }}</strong>
-              <span class="mini-en">{{ picks[idx].card.nameEn }}</span>
-              <span class="mini-ori" :class="{ rev: picks[idx].reversed }">
-                {{ picks[idx].reversed ? '逆位' : '正位' }}
-              </span>
             </div>
-            <span v-else class="slot-empty" aria-hidden="true">✦</span>
+          </AtroposCard>
+          <div v-else class="slot-card">
+            <span class="slot-empty" aria-hidden="true">✦</span>
           </div>
         </div>
       </div>
@@ -509,6 +581,7 @@ function onFanKey(evt) {
 
       <div class="draw-actions">
         <button class="btn-outline" type="button" :disabled="!!pending" @click="reset">重新洗牌抽三张</button>
+        <button v-if="done" class="btn-outline" type="button" @click="openTarotShare">生成塔罗牌阵长图</button>
         <button
           class="btn-draw-primary"
           type="button"
@@ -519,6 +592,8 @@ function onFanKey(evt) {
         </button>
       </div>
     </div>
+
+    <ShareCardModal :open="showTarotShare" :card-data="tarotShareData" @close="showTarotShare = false" />
   </div>
 </template>
 
@@ -1098,7 +1173,13 @@ function onFanKey(evt) {
   margin-bottom: 7px;
 }
 
+.slot-atropos {
+  border-radius: 13px;
+}
+
 .slot-card {
+  position: relative;
+  overflow: hidden;
   height: 186px;
   border-radius: 13px;
   border: 1.5px dashed var(--border-strong);

@@ -1,11 +1,23 @@
 <script setup>
-import { ref, onBeforeUnmount } from 'vue';
+import { ref, nextTick, onBeforeUnmount } from 'vue';
+import { storeToRefs } from 'pinia';
+import gsap from 'gsap';
 import { useAgentStore } from '../../stores/agent.js';
 import TarotDrawStage from '../chat/TarotDrawStage.vue';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
+import AtroposCard from '../vfx/AtroposCard.vue';
+import BorderBeam from '../vfx/BorderBeam.vue';
+import DecryptedText from '../vfx/DecryptedText.vue';
+import { burstGoldDust, hapticTap } from '../../utils/vfx/celebrate.js';
+import { playBambooClick, playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat', 'tarot-complete']);
 const store = useAgentStore();
+const { motionLevel } = storeToRefs(store);
+const holdOrbEl = ref(null);
+const hexTrioEl = ref(null);
+let shakeTween = null;
+let lastClickStep = -1;
 
 const activeTab = ref('tarot'); // 'tarot' | 'meihua' | 'oracle'
 
@@ -43,6 +55,19 @@ async function runMeihua() {
       text: mhMode.value === 'text' ? mhText.value : null,
       question: mhQuestion.value,
     });
+    playGuqinPluck(2);
+    hapticTap(16);
+    if (motionLevel.value !== 'minimal') {
+      await nextTick();
+      const rows = hexTrioEl.value?.querySelectorAll('.yao-row');
+      if (rows?.length) {
+        gsap.fromTo(
+          rows,
+          { scaleX: 0.12, opacity: 0 },
+          { scaleX: 1, opacity: 1, duration: 0.42, stagger: 0.045, ease: 'power3.out' },
+        );
+      }
+    }
   } catch (err) {
     mhError.value = err.message || '起卦失败，请检查输入。';
   } finally {
@@ -60,19 +85,42 @@ function askAiMeihua() {
   );
 }
 
-// Book of Answers Press-and-Hold Ritual
+// Book of Answers Press-and-Hold Ritual (with bamboo rattle + GSAP tremor + haptic)
 function startHold() {
   if (holding.value) return;
   holding.value = true;
   holdProgress.value = 0;
+  lastClickStep = -1;
   holdStart = performance.now();
+  hapticTap(12);
+  playBambooClick(0);
+
+  if (holdOrbEl.value && motionLevel.value !== 'minimal') {
+    shakeTween?.kill();
+    shakeTween = gsap.to(holdOrbEl.value, {
+      x: 2.5,
+      rotation: 1.6,
+      duration: 0.075,
+      repeat: -1,
+      yoyo: true,
+      ease: 'sine.inOut',
+    });
+  }
 
   const tick = (now) => {
     if (!holding.value) return;
     const pct = Math.min(100, ((now - holdStart) / HOLD_DURATION_MS) * 100);
     holdProgress.value = pct;
+    const step = Math.floor(pct / 22);
+    if (step > lastClickStep && step < 5) {
+      lastClickStep = step;
+      playBambooClick(step);
+      hapticTap(8);
+    }
     if (pct >= 100) {
       holding.value = false;
+      shakeTween?.kill();
+      if (holdOrbEl.value) gsap.set(holdOrbEl.value, { x: 0, rotation: 0 });
       revealOracle();
       return;
     }
@@ -84,6 +132,8 @@ function startHold() {
 function cancelHold() {
   if (!holding.value) return;
   holding.value = false;
+  shakeTween?.kill();
+  if (holdOrbEl.value) gsap.set(holdOrbEl.value, { x: 0, rotation: 0 });
   if (holdRaf) cancelAnimationFrame(holdRaf);
   holdProgress.value = 0;
 }
@@ -95,6 +145,16 @@ async function revealOracle() {
     ...(prevNo ? { exclude_no: prevNo } : {}),
   });
   holdProgress.value = 0;
+  playBronzeBell();
+  hapticTap([14, 40, 22]);
+  const grade = String(oracleCard.value?.grade || '');
+  if (grade.includes('上') || grade.includes('吉')) {
+    burstGoldDust({
+      motionLevel: motionLevel.value,
+      intensity: grade.includes('上上') ? 'grand' : 'soft',
+      origin: { x: 0.5, y: 0.55 },
+    });
+  }
 }
 
 function openOracleShare() {
@@ -125,6 +185,7 @@ function askAiOracle() {
 
 onBeforeUnmount(() => {
   if (holdRaf) cancelAnimationFrame(holdRaf);
+  shakeTween?.kill();
 });
 
 const HOLD_CIRC = 2 * Math.PI * 58;
@@ -219,7 +280,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
           </div>
 
           <!-- 3 Hexagrams with Yao SVG Bars -->
-          <div class="hex-trio">
+          <div ref="hexTrioEl" class="hex-trio">
             <div
               v-for="hx in [
                 { role: '本卦 · 事之初', gua: mhResult.ben_gua, lines: mhResult.ben_lines, showMoving: true },
@@ -278,6 +339,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
         <!-- Hold Ritual Stage -->
         <div v-if="!oracleCard" class="hold-stage">
           <button
+            ref="holdOrbEl"
             type="button"
             class="hold-orb"
             :class="{ holding }"
@@ -314,21 +376,39 @@ const HOLD_CIRC = 2 * Math.PI * 58;
           <button type="button" class="quick-draw-link" @click="revealOracle">或直接轻点抽签</button>
         </div>
 
-        <!-- Revealed Classical Oracle Card -->
+        <!-- Revealed 3D Holographic Classical Oracle Card -->
         <div v-else class="oracle-result">
-          <div class="oracle-card-face">
-            <div class="oc-top">
-              <div class="oc-badges">
-                <span class="oc-theme">{{ oracleCard.theme }}</span>
-                <span v-if="oracleCard.grade" class="oc-grade">{{ oracleCard.grade }}</span>
-                <span v-if="oracleCard.category" class="oc-cat">{{ oracleCard.category }}</span>
+          <AtroposCard
+            :disabled="motionLevel === 'minimal'"
+            :holo="motionLevel !== 'minimal'"
+            :rotate-x-max="9"
+            :rotate-y-max="9"
+            :active-offset="20"
+            class="oracle-atropos-wrap"
+          >
+            <div class="oracle-card-face">
+              <BorderBeam :active="motionLevel !== 'minimal'" :duration="6.5" color-from="#cfa962" color-via="#3bb0a4" />
+              <div class="oc-top" data-atropos-offset="3">
+                <div class="oc-badges">
+                  <span class="oc-theme">{{ oracleCard.theme }}</span>
+                  <span
+                    v-if="oracleCard.grade"
+                    class="oc-grade"
+                    :class="{ 'vfx-gilt-pill': String(oracleCard.grade).includes('上上') }"
+                  >
+                    {{ oracleCard.grade }}
+                  </span>
+                  <span v-if="oracleCard.category" class="oc-cat">{{ oracleCard.category }}</span>
+                </div>
+                <span class="oc-no">国学百签 · 第 {{ oracleCard.card_no }} / {{ oracleCard.total_cards }} 签</span>
               </div>
-              <span class="oc-no">国学百签 · 第 {{ oracleCard.card_no }} / {{ oracleCard.total_cards }} 签</span>
+              <blockquote class="oc-quote" data-atropos-offset="6">
+                「<DecryptedText :text="oracleCard.quote" :disabled="motionLevel === 'minimal'" />」
+              </blockquote>
+              <div class="oc-source" data-atropos-offset="4">—— {{ oracleCard.source }}</div>
+              <p class="oc-hint" data-atropos-offset="2">{{ oracleCard.hint }}</p>
             </div>
-            <blockquote class="oc-quote">「{{ oracleCard.quote }}」</blockquote>
-            <div class="oc-source">—— {{ oracleCard.source }}</div>
-            <p class="oc-hint">{{ oracleCard.hint }}</p>
-          </div>
+          </AtroposCard>
           <div class="action-bar" style="justify-content: center">
             <button type="button" class="btn-solid" @click="askAiOracle">向 AI 延伸探讨</button>
             <button type="button" class="btn-outline" @click="openOracleShare">生成签文长图</button>
@@ -689,7 +769,13 @@ const HOLD_CIRC = 2 * Math.PI * 58;
   animation: fade-rise 0.3s var(--ease-spring);
 }
 
+.oracle-atropos-wrap {
+  border-radius: 18px;
+}
+
 .oracle-card-face {
+  position: relative;
+  overflow: hidden;
   padding: 28px 28px 24px;
   border-radius: 18px;
   background: var(--tint-bazi-bg);

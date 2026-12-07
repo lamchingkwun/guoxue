@@ -6,6 +6,8 @@ import { charStyle } from '../../utils/wuxing.js';
 import ChineseBirthPicker from '../common/ChineseBirthPicker.vue';
 import CityPicker from '../common/CityPicker.vue';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
+import AtroposCard from '../vfx/AtroposCard.vue';
+import BorderBeam from '../vfx/BorderBeam.vue';
 
 const props = defineProps({
   pendingTarget: { type: Object, default: null },
@@ -13,7 +15,15 @@ const props = defineProps({
 
 const emit = defineEmits(['open-chat']);
 const store = useAgentStore();
-const { appProfiles, savedReports, sessionSummary } = storeToRefs(store);
+const { appProfiles, savedReports, sessionSummary, motionLevel } = storeToRefs(store);
+
+const soulRarityPct = computed(() => {
+  const bz = report.value?.meta?.bazi;
+  const seedStr = `${bz?.day || ''}-${bz?.month || ''}-${report.value?.meta?.astro_summary?.sun_sign || ''}`;
+  let h = 17;
+  for (let i = 0; i < seedStr.length; i++) h = (h * 31 + seedStr.charCodeAt(i)) % 1000;
+  return (2.4 + (h % 72) / 10).toFixed(1);
+});
 
 const loading = ref(false);
 const errorText = ref('');
@@ -437,18 +447,30 @@ onMounted(async () => {
 
       <!-- Full Editorial Magazine Report -->
       <article v-else-if="report" class="report-article">
-        <!-- 1. Magazine Editorial Hero -->
+        <!-- 1. 3D Holographic Soul Archetype Magazine Hero -->
+        <AtroposCard
+          :disabled="motionLevel === 'minimal'"
+          :holo="motionLevel === 'rich'"
+          :rotate-x-max="4"
+          :rotate-y-max="4"
+          :active-offset="14"
+          class="mag-hero-atropos"
+        >
         <header class="mag-hero">
-          <div class="mh-top-row">
-            <span class="mh-kicker">三盘全景深度报告 · {{ report.target_year }} 年度典藏版</span>
+          <BorderBeam :active="motionLevel !== 'minimal'" :duration="9" color-from="#22786f" color-via="#cfa962" />
+          <div class="mh-top-row" data-atropos-offset="2">
+            <div class="mh-kicker-row">
+              <span class="mh-kicker">三盘全景深度报告 · {{ report.target_year }} 年度典藏版</span>
+              <span class="vfx-gilt-pill rarity-badge">组合图鉴稀缺度 Top {{ soulRarityPct }}%</span>
+            </div>
             <div class="mh-actions no-print">
-              <button type="button" class="btn-outline sm" @click="openReportShare">生成报告长图</button>
+              <button type="button" class="btn-outline sm" @click="openReportShare">生成电影海报长图</button>
               <button type="button" class="btn-outline sm" @click="printReport">打印 / 导出 PDF</button>
               <button type="button" class="btn-solid sm" @click="askWholeReportAi">向 AI 追问报告</button>
             </div>
           </div>
 
-          <h1 class="mh-headline">{{ report.headline }}</h1>
+          <h1 class="mh-headline" data-atropos-offset="4">{{ report.headline }}</h1>
           <div class="mh-tags">
             <span v-for="t in report.tags || []" :key="t" class="mh-tag">{{ t }}</span>
             <span class="mh-meta-inline">
@@ -486,6 +508,7 @@ onMounted(async () => {
             </div>
           </div>
         </header>
+        </AtroposCard>
 
         <!-- 2. Visual Analytics Row: 5-Element Radar + 80-Year Life Curve -->
         <section class="charts-row">
@@ -935,7 +958,13 @@ onMounted(async () => {
   animation: fade-rise 0.25s var(--ease-spring);
 }
 
+.mag-hero-atropos {
+  border-radius: 20px;
+}
+
 .mag-hero {
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(155deg, #ffffff 0%, #f4f9f8 58%, #fbf7ef 100%);
   border: 1px solid rgba(27, 99, 92, 0.2);
   border-radius: 20px;
@@ -943,6 +972,19 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.mh-kicker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rarity-badge {
+  font-size: 11px;
+  padding: 2px 10px;
+  border-radius: 999px;
 }
 
 .mh-top-row {

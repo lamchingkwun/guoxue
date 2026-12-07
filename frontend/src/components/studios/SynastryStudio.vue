@@ -5,10 +5,15 @@ import { useAgentStore } from '../../stores/agent.js';
 import { charStyle, splitPillar } from '../../utils/wuxing.js';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
 import CityPicker from '../common/CityPicker.vue';
+import SynastryGravityChart from '../visuals/SynastryGravityChart.vue';
+import BorderBeam from '../vfx/BorderBeam.vue';
+import NumberTicker from '../vfx/NumberTicker.vue';
+import { burstGoldDust } from '../../utils/vfx/celebrate.js';
+import { playBronzeBell } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat']);
 const store = useAgentStore();
-const { mockDb, sessionSummary } = storeToRefs(store);
+const { mockDb, sessionSummary, theme, motionLevel } = storeToRefs(store);
 
 const relationType = ref('love');
 const RELATIONS = [
@@ -77,6 +82,10 @@ async function runSynastry() {
       person_b: personB.value,
       relation_type: relationType.value,
     });
+    playBronzeBell();
+    if ((result.value?.overall_score || 0) >= 82) {
+      burstGoldDust({ motionLevel: motionLevel.value, intensity: 'medium', origin: { x: 0.5, y: 0.45 } });
+    }
   } catch (err) {
     errorText.value = err.message || '合盘推演失败，请核对双方生辰。';
   } finally {
@@ -230,6 +239,7 @@ function openShare() {
       <div v-if="result" class="syn-results">
         <!-- Hero Resonance & 4 Dimensions -->
         <section class="panel-card syn-hero-card">
+          <BorderBeam :active="motionLevel !== 'minimal'" :duration="7.5" color-from="#28867c" color-via="#cfa962" />
           <div class="syn-hero-grid">
             <div class="syn-gauge-wrap">
               <svg viewBox="0 0 112 112" width="112" height="112">
@@ -248,7 +258,7 @@ function openShare() {
                 />
               </svg>
               <div class="syn-score-center">
-                <strong>{{ result.overall_score }}</strong>
+                <strong><NumberTicker :value="result.overall_score" :disabled="motionLevel === 'minimal'" /></strong>
                 <span>契合指数</span>
               </div>
             </div>
@@ -272,6 +282,9 @@ function openShare() {
             <button type="button" class="btn-outline" @click="openShare">生成合盘分享长图</button>
           </div>
         </section>
+
+        <!-- Dual-Star Gravity Network (ECharts) -->
+        <SynastryGravityChart :result="result" :theme="theme" />
 
         <!-- Dual Vertical Pillars Comparison -->
         <div class="dual-chart-strip">
@@ -396,6 +409,8 @@ function openShare() {
 }
 
 .syn-hero-card {
+  position: relative;
+  overflow: hidden;
   background: var(--tint-synastry-bg);
   border-color: var(--tint-synastry-border);
 }

@@ -5,10 +5,12 @@ import { useAgentStore } from '../../stores/agent.js';
 import { charStyle } from '../../utils/wuxing.js';
 import ChineseBirthPicker from '../common/ChineseBirthPicker.vue';
 import CityPicker from '../common/CityPicker.vue';
+import SpotlightCard from '../vfx/SpotlightCard.vue';
+import BorderBeam from '../vfx/BorderBeam.vue';
 
 const emit = defineEmits(['open-report', 'open-daily']);
 const store = useAgentStore();
-const { appProfiles, savedReports, bookmarks, mockDb } = storeToRefs(store);
+const { appProfiles, savedReports, bookmarks, mockDb, moods, conversations, motionLevel } = storeToRefs(store);
 
 const activeTab = ref('profiles'); // 'profiles' | 'reports' | 'bookmarks' | 'records' | 'backup'
 const recordSubTab = ref('profiles'); // 'profiles' | 'divination_records' | 'almanac_reminders'
@@ -177,6 +179,26 @@ onMounted(() => {
 
       <div v-if="notice" class="pc-notice">{{ notice }}</div>
 
+      <!-- Footprint Statistics Strip -->
+      <div class="footprint-strip">
+        <div class="fp-item">
+          <strong>{{ appProfiles.length }}</strong>
+          <span>永久命盘</span>
+        </div>
+        <div class="fp-item">
+          <strong>{{ savedReports.length }}</strong>
+          <span>全景报告</span>
+        </div>
+        <div class="fp-item">
+          <strong>{{ moods.length }}</strong>
+          <span>觉察打卡</span>
+        </div>
+        <div class="fp-item">
+          <strong>{{ conversations.filter((c) => c.messages?.length).length }}</strong>
+          <span>典籍对话</span>
+        </div>
+      </div>
+
       <div class="pc-tabs">
         <button type="button" :class="{ active: activeTab === 'profiles' }" @click="activeTab = 'profiles'">
           个人命盘档案 ({{ appProfiles.length }})
@@ -202,7 +224,16 @@ onMounted(() => {
           <button type="button" class="btn-solid" @click="openCreate">立即建立我的主档案</button>
         </div>
 
-        <article v-for="p in appProfiles" :key="p.id" class="prof-card" :class="{ primary: p.is_primary }">
+        <SpotlightCard
+          v-for="p in appProfiles"
+          :key="p.id"
+          tag="article"
+          tone="jade"
+          :disabled="motionLevel === 'minimal'"
+          class="prof-card"
+          :class="{ primary: p.is_primary }"
+        >
+          <BorderBeam :active="p.is_primary && motionLevel !== 'minimal'" :duration="8.5" />
           <div class="pf-top">
             <div class="pf-title-row">
               <strong>{{ p.name }}</strong>
@@ -242,7 +273,7 @@ onMounted(() => {
             <button v-if="!p.is_primary" type="button" class="btn-outline sm" @click="onSetPrimary(p)">设为主档案</button>
             <button type="button" class="btn-outline sm" @click="onActivate(p); emit('open-report', p)">全景报告</button>
           </div>
-        </article>
+        </SpotlightCard>
       </div>
 
       <!-- TAB 2: Archived Panoramic Reports -->
@@ -451,6 +482,34 @@ onMounted(() => {
   border: 1px solid rgba(27, 99, 92, 0.25);
   color: var(--jade-900);
   font-size: 13px;
+}
+
+.footprint-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fp-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fp-item strong {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  color: var(--jade-950);
+  font-variant-numeric: tabular-nums;
+}
+
+.fp-item span {
+  font-size: 11.5px;
+  color: var(--ink-500);
 }
 
 .pc-tabs {
@@ -873,6 +932,9 @@ onMounted(() => {
   .prof-grid,
   .em-row2 {
     grid-template-columns: 1fr;
+  }
+  .footprint-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

@@ -3,10 +3,13 @@ import { ref, computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAgentStore } from '../../stores/agent.js';
 import { charColor } from '../../utils/wuxing.js';
+import DayunMountainChart from '../visuals/DayunMountainChart.vue';
+import BorderBeam from '../vfx/BorderBeam.vue';
+import { playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
 const emit = defineEmits(['open-chat', 'open-natal']);
 const store = useAgentStore();
-const { sessionSummary, appProfiles } = storeToRefs(store);
+const { sessionSummary, appProfiles, theme, motionLevel } = storeToRefs(store);
 
 const todayObj = new Date();
 const todayIso = `${todayObj.getFullYear()}-${String(todayObj.getMonth() + 1).padStart(2, '0')}-${String(todayObj.getDate()).padStart(2, '0')}`;
@@ -31,6 +34,19 @@ const bz = computed(() => result.value?.bazi_fortune || null);
 const ast = computed(() => result.value?.astro_fortune || null);
 
 const activeDayun = computed(() => bz.value?.active_dayun || bz.value?.dayun_list?.[0] || null);
+const activeDayunIdx = computed(() => {
+  const list = bz.value?.dayun_list || [];
+  const idx = list.findIndex((d) => d.index === activeDayun.value?.index);
+  return idx >= 0 ? idx : 0;
+});
+
+function onMountainSelect(idx) {
+  const dy = bz.value?.dayun_list?.[idx];
+  if (dy) {
+    playGuqinPluck(idx % 6);
+    selectDayunCard(dy);
+  }
+}
 const selectedLiuyue = computed(() => bz.value?.selected_liuyue || null);
 const selectedLiuri = computed(() => bz.value?.selected_liuri || null);
 
@@ -324,6 +340,14 @@ onMounted(() => {
               <span class="meta-pill">{{ bz.direction }} · {{ bz.start_age_detail }}</span>
             </div>
 
+            <DayunMountainChart
+              v-if="bz.dayun_list?.length"
+              :dayun-list="bz.dayun_list"
+              :active-index="activeDayunIdx"
+              :theme="theme"
+              @select="onMountainSelect"
+            />
+
             <div class="dayun-strip">
               <button
                 v-for="dy in bz.dayun_list"
@@ -333,6 +357,7 @@ onMounted(() => {
                 :class="{ active: activeDayun?.index === dy.index }"
                 @click="selectDayunCard(dy)"
               >
+                <BorderBeam :active="activeDayun?.index === dy.index && motionLevel !== 'minimal'" :duration="6.5" />
                 <span class="dy-age">{{ dy.start_age }}–{{ dy.end_age }}岁</span>
                 <strong class="dy-gz">
                   <span :style="{ color: charColor(dy.ganzhi[0]) }">{{ dy.ganzhi[0] }}</span>
@@ -1087,6 +1112,8 @@ onMounted(() => {
 }
 
 .dayun-card {
+  position: relative;
+  overflow: hidden;
   background: var(--bg-canvas);
   border: 1px solid var(--border-hairline);
   border-radius: 11px;

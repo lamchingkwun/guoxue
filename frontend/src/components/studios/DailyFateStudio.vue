@@ -4,10 +4,18 @@ import { storeToRefs } from 'pinia';
 import { useAgentStore } from '../../stores/agent.js';
 import { charStyle, splitPillar } from '../../utils/wuxing.js';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
+import CelestialCanvasBg from '../vfx/CelestialCanvasBg.vue';
+import AtroposCard from '../vfx/AtroposCard.vue';
+import SpotlightCard from '../vfx/SpotlightCard.vue';
+import BorderBeam from '../vfx/BorderBeam.vue';
+import NumberTicker from '../vfx/NumberTicker.vue';
+import { burstGoldDust } from '../../utils/vfx/celebrate.js';
+import { playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
+import { startSiteSpotlightTour } from '../../utils/vfx/siteTour.js';
 
 const emit = defineEmits(['open-chat', 'open-natal', 'open-almanac', 'open-report', 'navigate']);
 const store = useAgentStore();
-const { sessionSummary, mockDb, appProfiles, solarTerm, moods, homeGuideCollapsed } = storeToRefs(store);
+const { sessionSummary, mockDb, appProfiles, solarTerm, moods, homeGuideCollapsed, theme, motionLevel } = storeToRefs(store);
 
 const selectedDate = ref(new Date().toISOString().slice(0, 10));
 const activeSystemTab = ref('bazi'); // 'bazi' | 'astro' | 'almanac' | 'weekly'
@@ -28,9 +36,43 @@ const moodNote = ref('');
 const moodSavedTip = ref('');
 const showMoodHistory = ref(false);
 
-// Share card state
+// Share card & lucky wallpaper state
 const showShare = ref(false);
 const shareData = ref(null);
+const showColorWallpaper = ref(false);
+const lastCelebratedDate = ref('');
+
+const moodInsight = computed(() => {
+  const list = moods.value || [];
+  if (list.length < 2) return null;
+  const greatCnt = list.filter((m) => m.mood === 'great').length;
+  const pct = Math.round((greatCnt / list.length) * 100);
+  const tgMap = {};
+  for (const m of list) {
+    if (m.ten_god) tgMap[m.ten_god] = (tgMap[m.ten_god] || 0) + 1;
+  }
+  const topTg = Object.entries(tgMap).sort((a, b) => b[1] - a[1])[0];
+  return {
+    total: list.length,
+    greatPct: pct,
+    topTenGod: topTg ? topTg[0] : '',
+  };
+});
+
+const scoreDelta = computed(() => {
+  if (!daily.value?.date) return null;
+  const dt = new Date(`${daily.value.date}T12:00:00`);
+  if (Number.isNaN(dt.getTime())) return null;
+  dt.setDate(dt.getDate() - 1);
+  const prevStr = dt.toISOString().slice(0, 10);
+  const prev = dailyCache.get(`${currentProfileCacheKey()}:${prevStr}`);
+  if (!prev || typeof prev.score !== 'number') return null;
+  return daily.value.score - prev.score;
+});
+
+function launchTour() {
+  startSiteSpotlightTour();
+}
 
 const MOOD_OPTIONS = [
   { key: 'great', label: '顺畅' },
@@ -184,6 +226,8 @@ async function onSaveMood() {
   });
   moodNote.value = '';
   moodSavedTip.value = '已记录今日觉察';
+  playGuqinPluck(4);
+  burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.72, y: 0.42 } });
   setTimeout(() => {
     moodSavedTip.value = '';
   }, 2400);
@@ -253,7 +297,15 @@ function animateScore(target) {
 watch(
   () => daily.value?.score,
   (val) => {
-    if (typeof val === 'number') animateScore(val);
+    if (typeof val === 'number') {
+      animateScore(val);
+      const dKey = daily.value?.date || '';
+      if (val >= 85 && dKey && lastCelebratedDate.value !== dKey) {
+        lastCelebratedDate.value = dKey;
+        playBronzeBell();
+        burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.5, y: 0.52 } });
+      }
+    }
   },
 );
 
@@ -275,16 +327,17 @@ onMounted(() => {
 <template>
   <div class="daily-page" :class="themeClass">
     <div class="daily-inner">
-      <!-- 24 Solar Term Dynamic Atmosphere Strip -->
+      <!-- 24 Solar Term Dynamic WebGL Atmosphere Strip -->
       <div v-if="solarTerm" class="solar-term-banner" :class="`season-${solarTerm.season || 'winter'}`">
-        <div class="st-left">
+        <CelestialCanvasBg :theme="theme" :season="solarTerm.season || 'winter'" :motion-level="motionLevel" />
+        <div class="st-left st-fg">
           <span class="st-seal">{{ solarTerm.current_term }}</span>
           <div class="st-copy">
             <strong>{{ solarTerm.poetry }}</strong>
             <span>{{ solarTerm.lunar }} · 节气交令 {{ solarTerm.current_term_date }}</span>
           </div>
         </div>
-        <div class="st-right">
+        <div class="st-right st-fg">
           <span>下个节气：<strong>{{ solarTerm.next_term }}</strong>（{{ solarTerm.next_term_date?.slice(5) }}）</span>
         </div>
       </div>
@@ -298,7 +351,8 @@ onMounted(() => {
             <span v-if="homeGuideCollapsed" class="hg-mini-hint">一键排三盘、查大运流月流日、抽百签塔罗、50 篇典籍溯源对话</span>
           </div>
           <div class="hg-actions">
-            <button type="button" class="hg-link" @click="store.openGuideModal()">查看完整教程</button>
+            <button type="button" class="hg-link" @click="launchTour">聚光灯导览</button>
+            <button type="button" class="hg-link" @click="store.openGuideModal()">完整教程</button>
             <button type="button" class="hg-toggle" @click="store.toggleHomeGuide()">
               {{ homeGuideCollapsed ? '展开导览 ▾' : '收起 ▴' }}
             </button>
@@ -401,7 +455,8 @@ onMounted(() => {
       <!-- Top Companion Strip: Active Profile Pillars + Mood Journal -->
       <div v-if="daily" class="companion-grid">
         <!-- Profile & Color-Coded Vertical Pillars -->
-        <section class="companion-card profile-card">
+        <section class="companion-card profile-card" data-tour="profile-card">
+          <BorderBeam :active="!daily.active_profile?.is_demo && motionLevel === 'rich'" :duration="9" />
           <div class="cc-head">
             <div class="profile-title-row">
               <strong>{{ daily.active_profile?.label || '体验命盘' }}</strong>
@@ -524,6 +579,11 @@ onMounted(() => {
             <button type="submit" class="mood-save-btn" :disabled="!moodNote.trim()">记一笔</button>
           </form>
 
+          <div v-if="moodInsight" class="mood-insight-strip">
+            <span>累计打卡 <strong>{{ moodInsight.total }}</strong> 天 · 顺畅占比 <strong>{{ moodInsight.greatPct }}%</strong></span>
+            <span v-if="moodInsight.topTenGod"> · 高频值日十神：<strong>{{ moodInsight.topTenGod }}</strong></span>
+          </div>
+
           <div v-if="showMoodHistory" class="mood-history">
             <div v-if="!moods.length" class="mh-empty">暂无心情应验记录。</div>
             <div v-for="item in moods.slice(0, 5)" :key="item.id" class="mh-row">
@@ -617,17 +677,31 @@ onMounted(() => {
       <!-- VIEW B: Bazi Daily Fortune Hero -->
       <Transition name="day-fade" mode="out-in">
       <div v-if="daily && activeSystemTab === 'bazi'" :key="'bazi-' + daily.date" class="day-view-wrap">
-        <section class="hero-panel" :class="{ 'is-switching': switchingDate }">
+        <section class="hero-panel hero-panel-vfx" :class="{ 'is-switching': switchingDate }" data-tour="daily-hero">
+          <BorderBeam :active="motionLevel !== 'minimal'" :duration="8" />
           <div class="hero-head-row">
-            <span class="hero-kicker">今日运势 · {{ daily.date }} {{ daily.weekday }}</span>
+            <div class="hero-kicker-group">
+              <span class="hero-kicker">今日运势 · {{ daily.date }} {{ daily.weekday }}</span>
+              <span v-if="scoreDelta !== null" class="delta-pill" :class="{ up: scoreDelta > 0, down: scoreDelta < 0 }">
+                {{ scoreDelta > 0 ? `较昨日 +${scoreDelta} 分` : scoreDelta < 0 ? `较昨日 ${scoreDelta} 分` : '与昨日持平' }}
+              </span>
+            </div>
             <button type="button" class="factor-toggle" @click="showScoreDetail = !showScoreDetail">
               {{ showScoreDetail ? '收起评分依据' : '查看评分依据' }}
             </button>
           </div>
 
-          <!-- Orbital Score Ring + Daily Ten-God Archetype -->
+          <!-- 3D Parallax Orbital Score Ring + Daily Ten-God Archetype -->
+          <AtroposCard
+            :disabled="motionLevel === 'minimal'"
+            :holo="motionLevel === 'rich'"
+            :rotate-x-max="6"
+            :rotate-y-max="6"
+            :active-offset="14"
+            class="hero-atropos-wrap"
+          >
           <div class="orbital-hero">
-            <div class="orbital-gauge">
+            <div class="orbital-gauge" data-atropos-offset="5">
               <svg viewBox="0 0 120 120" width="118" height="118">
                 <circle
                   cx="60"
@@ -655,12 +729,14 @@ onMounted(() => {
                 />
               </svg>
               <div class="gauge-center">
-                <strong class="gauge-num">{{ displayedScore }}</strong>
+                <strong class="gauge-num">
+                  <NumberTicker :value="daily.score" :disabled="motionLevel === 'minimal'" />
+                </strong>
                 <span class="gauge-unit">分</span>
               </div>
             </div>
 
-            <div class="archetype-copy">
+            <div class="archetype-copy" data-atropos-offset="3">
               <div class="arch-pre">今日是你的</div>
               <h2 class="arch-title">{{ daily.day_title }}</h2>
               <div class="arch-tags">
@@ -670,6 +746,7 @@ onMounted(() => {
               </div>
             </div>
           </div>
+          </AtroposCard>
 
           <div v-if="showScoreDetail && daily.score_factors?.length" class="factors-bar">
             <span v-for="f in daily.score_factors" :key="f" class="factor-chip">{{ f }}</span>
@@ -714,16 +791,22 @@ onMounted(() => {
           </div>
         </section>
 
-        <!-- 3-Column Lucky Energy Strip -->
+        <!-- 3-Column Lucky Energy Spotlight Bento Strip -->
         <div class="lucky-grid">
-          <div class="lucky-card">
+          <SpotlightCard
+            tone="gold"
+            :disabled="motionLevel === 'minimal'"
+            class="lucky-card clickable-lucky"
+            title="点击全屏预览今日开运壁纸色卡"
+            @click="showColorWallpaper = true"
+          >
             <span class="lk-swatch" :style="{ background: daily.lucky.color_hex }" />
-            <div class="lk-lbl">幸运五行色（补{{ daily.lucky.wuxing }}）</div>
+            <div class="lk-lbl">幸运五行色（补{{ daily.lucky.wuxing }}）· 点看色卡</div>
             <strong class="lk-val">{{ daily.lucky.color_name }}</strong>
             <span class="lk-tip">{{ daily.lucky.color_tip }}</span>
-          </div>
+          </SpotlightCard>
 
-          <div class="lucky-card">
+          <SpotlightCard tone="jade" :disabled="motionLevel === 'minimal'" class="lucky-card">
             <span class="lk-icon">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
                 <circle cx="12" cy="12" r="8.5" />
@@ -734,9 +817,9 @@ onMounted(() => {
             <div class="lk-lbl">传统喜财方位</div>
             <strong class="lk-val">{{ daily.lucky.directions }}</strong>
             <span class="lk-tip">福神位：{{ daily.lucky.fu_direction }}</span>
-          </div>
+          </SpotlightCard>
 
-          <div class="lucky-card">
+          <SpotlightCard tone="jade" :disabled="motionLevel === 'minimal'" class="lucky-card">
             <span class="lk-icon">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
                 <circle cx="12" cy="12" r="8.5" />
@@ -746,7 +829,7 @@ onMounted(() => {
             <div class="lk-lbl">今日黄道吉时</div>
             <strong class="lk-val sm">{{ daily.lucky.auspicious_hours }}</strong>
             <span class="lk-tip">适合安排关键会议或签约</span>
-          </div>
+          </SpotlightCard>
         </div>
       </div>
 
@@ -833,6 +916,22 @@ onMounted(() => {
       </Transition>
     </div>
 
+    <!-- Fullscreen Lucky Color Wallpaper Card Overlay -->
+    <div
+      v-if="showColorWallpaper && daily?.lucky"
+      class="wallpaper-scrim"
+      :style="{ background: `radial-gradient(circle at 30% 25%, ${daily.lucky.color_hex} 0%, #101918 115%)` }"
+      @click="showColorWallpaper = false"
+    >
+      <div class="wp-card" @click.stop>
+        <div class="wp-top">{{ daily.date }} · 今日补{{ daily.lucky.wuxing }}色卡</div>
+        <h3 class="wp-title">{{ daily.lucky.color_name }}</h3>
+        <div class="wp-hex">{{ daily.lucky.color_hex }}</div>
+        <p class="wp-desc">{{ daily.lucky.color_tip }}</p>
+        <button type="button" class="wp-close" @click="showColorWallpaper = false">轻点收起色卡</button>
+      </div>
+    </div>
+
     <ShareCardModal :open="showShare" :card-data="shareData" @close="showShare = false" />
   </div>
 </template>
@@ -843,6 +942,129 @@ onMounted(() => {
   min-height: 0;
   overflow-y: auto;
   padding: 20px 26px 40px;
+}
+
+.solar-term-banner {
+  position: relative;
+  overflow: hidden;
+}
+
+.st-fg {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-panel-vfx {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-kicker-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.delta-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-500);
+}
+
+.delta-pill.up {
+  background: var(--jade-100);
+  color: var(--jade-900);
+}
+
+.delta-pill.down {
+  background: var(--amber-100);
+  color: var(--amber-700);
+}
+
+.hero-atropos-wrap {
+  border-radius: 14px;
+}
+
+.clickable-lucky {
+  cursor: pointer;
+}
+
+.mood-insight-strip {
+  font-size: 11.8px;
+  color: var(--ink-500);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 9px;
+  padding: 6px 10px;
+}
+
+.mood-insight-strip strong {
+  color: var(--jade-900);
+}
+
+.wallpaper-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: fade-rise 0.25s var(--ease-spring);
+}
+
+.wp-card {
+  background: rgba(15, 24, 22, 0.52);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 22px;
+  padding: 32px 28px;
+  max-width: 360px;
+  width: 100%;
+  text-align: center;
+  color: #f4f2ec;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+}
+
+.wp-top {
+  font-size: 12px;
+  opacity: 0.78;
+  letter-spacing: 0.08em;
+}
+
+.wp-title {
+  margin: 12px 0 6px;
+  font-family: var(--font-serif);
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.wp-hex {
+  font-family: ui-monospace, monospace;
+  font-size: 12.5px;
+  opacity: 0.8;
+  letter-spacing: 0.1em;
+}
+
+.wp-desc {
+  margin: 14px 0 22px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  opacity: 0.9;
+}
+
+.wp-close {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border-radius: 999px;
+  padding: 8px 20px;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .daily-inner {
