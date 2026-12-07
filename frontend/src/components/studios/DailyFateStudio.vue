@@ -1,23 +1,36 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import NumberFlow from '@number-flow/vue';
+import { Motion, LayoutGroup } from 'motion-v';
+import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { useAgentStore } from '../../stores/agent.js';
-import { charStyle, splitPillar } from '../../utils/wuxing.js';
+import { charStyle, charWuxing, splitPillar } from '../../utils/wuxing.js';
+import {
+  MORNING_INTENTIONS,
+  buildDailyCbtStance,
+  getDayRitualState,
+  patchDayRitualState,
+  getYesterdayIntentionCallback,
+  loadRitualStore,
+} from '../../utils/psychology.js';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
-import CelestialCanvasBg from '../vfx/CelestialCanvasBg.vue';
-import AtroposCard from '../vfx/AtroposCard.vue';
 import SpotlightCard from '../vfx/SpotlightCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
-import NumberTicker from '../vfx/NumberTicker.vue';
-import { burstGoldDust } from '../../utils/vfx/celebrate.js';
+import ArmillarySphere3D from '../vfx/ArmillarySphere3D.vue';
+import DailySealRitual from '../vfx/DailySealRitual.vue';
+import GoldFoilScratchCard from '../vfx/GoldFoilScratchCard.vue';
+import ConstellationMiniStrip from '../vfx/ConstellationMiniStrip.vue';
+import { burstGoldDust, hapticTap } from '../../utils/vfx/celebrate.js';
 import { playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 import { startSiteSpotlightTour } from '../../utils/vfx/siteTour.js';
 
 const emit = defineEmits(['open-chat', 'open-natal', 'open-almanac', 'open-report', 'navigate']);
 const store = useAgentStore();
-const { sessionSummary, mockDb, appProfiles, solarTerm, moods, homeGuideCollapsed, theme, motionLevel } = storeToRefs(store);
+const { sessionSummary, mockDb, appProfiles, solarTerm, moods, homeGuideCollapsed, skipDailySeal, theme, motionLevel } = storeToRefs(store);
 
-const selectedDate = ref(new Date().toISOString().slice(0, 10));
+const todayIso = new Date().toISOString().slice(0, 10);
+const selectedDate = ref(todayIso);
 const activeSystemTab = ref('bazi'); // 'bazi' | 'astro' | 'almanac' | 'weekly'
 const loading = ref(false);
 const switchingDate = ref(false);
@@ -25,10 +38,101 @@ const daily = ref(null);
 const weekly = ref(null);
 const dailyCache = new Map();
 let fetchSeq = 0;
-const displayedScore = ref(0);
-let scoreAnimFrame = null;
 const showScoreDetail = ref(false);
 const showProfileMenu = ref(false);
+
+// Behavioral Psychology & Ritual State
+const ritualDay = ref(getDayRitualState(todayIso));
+const litDates = ref(loadRitualStore().litDates);
+const yesterdayCallback = ref(getYesterdayIntentionCallback(todayIso));
+const ritualToast = ref('');
+
+const cbtStance = computed(() => buildDailyCbtStance(daily.value));
+const dayMasterWx = computed(
+  () => charWuxing(String(daily.value?.active_profile?.bazi?.day || '')[0]) || cbtStance.value?.dominantWx || '木',
+);
+const showSealRitual = computed(
+  () => Boolean(daily.value && daily.value.date === todayIso && !ritualDay.value.unsealed && !skipDailySeal.value),
+);
+const todayLit = computed(() => litDates.value.includes(selectedDate.value));
+const selectedIntentionObj = computed(
+  () => MORNING_INTENTIONS.find((m) => m.key === ritualDay.value.intentionKey) || null,
+);
+
+function flashRitualToast(msg) {
+  ritualToast.value = msg;
+  setTimeout(() => {
+    if (ritualToast.value === msg) ritualToast.value = '';
+  }, 3200);
+}
+
+function onUnsealDaily() {
+  const res = patchDayRitualState(selectedDate.value, {
+    unsealed: true,
+    dayGanzhi: daily.value?.day_ganzhi || '',
+  });
+  ritualDay.value = res.day;
+  litDates.value = res.litDates;
+}
+
+function onSkipSealForever() {
+  if (!skipDailySeal.value) store.toggleSkipDailySeal();
+  onUnsealDaily();
+}
+
+function onReplaySeal() {
+  ritualDay.value = { ...ritualDay.value, unsealed: false };
+}
+
+function onScratchRevealed() {
+  const res = patchDayRitualState(selectedDate.value, { scratched: true });
+  ritualDay.value = res.day;
+  litDates.value = res.litDates;
+}
+
+function onToggleMicroAction() {
+  const nextVal = !ritualDay.value.microActionDone;
+  const res = patchDayRitualState(
+    selectedDate.value,
+    { microActionDone: nextVal, dayGanzhi: daily.value?.day_ganzhi || '' },
+    { lightStar: nextVal },
+  );
+  ritualDay.value = res.day;
+  litDates.value = res.litDates;
+  if (nextVal) {
+    playGuqinPluck(4);
+    hapticTap(14);
+    burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.65, y: 0.45 } });
+    flashRitualToast('微行动已达成 · 已为你点亮今日星宿');
+  }
+}
+
+function onPickIntention(intentObj) {
+  const res = patchDayRitualState(
+    selectedDate.value,
+    { intentionKey: intentObj.key, dayGanzhi: daily.value?.day_ganzhi || '' },
+    { lightStar: true },
+  );
+  ritualDay.value = res.day;
+  litDates.value = res.litDates;
+  playGuqinPluck(2);
+  hapticTap(12);
+  burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.62, y: 0.56 } });
+  flashRitualToast(`已封存今日守护一念「${intentObj.label}」· 点亮星宿`);
+}
+
+function onVerifyYesterday(verdictLabel) {
+  if (!yesterdayCallback.value) return;
+  const res = patchDayRitualState(
+    yesterdayCallback.value.date,
+    { intentionVerified: verdictLabel },
+    { lightStar: true },
+  );
+  litDates.value = res.litDates;
+  yesterdayCallback.value = null;
+  playBronzeBell();
+  flashRitualToast(`已记录昨日应验（${verdictLabel}）· 星轨已同步`);
+}
 
 // Mood Check-in state
 const selectedMood = ref('great'); // 'great' | 'steady' | 'tense'
@@ -224,8 +328,10 @@ async function onSaveMood() {
     ten_god: daily.value?.ten_god || '',
     profile_label: daily.value?.active_profile?.label || '',
   });
+  const res = patchDayRitualState(selectedDate.value, { dayGanzhi: daily.value?.day_ganzhi || '' }, { lightStar: true });
+  litDates.value = res.litDates;
   moodNote.value = '';
-  moodSavedTip.value = '已记录今日觉察';
+  moodSavedTip.value = '已记录觉察并点亮星宿';
   playGuqinPluck(4);
   burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.72, y: 0.42 } });
   setTimeout(() => {
@@ -270,40 +376,19 @@ function openDailyShare() {
   showShare.value = true;
 }
 
-function animateScore(target) {
-  if (scoreAnimFrame) cancelAnimationFrame(scoreAnimFrame);
-  const startVal = displayedScore.value || 0;
-  const endVal = Number(target) || 0;
-  if (startVal === endVal) {
-    displayedScore.value = endVal;
-    return;
-  }
-  const duration = 560;
-  const startTime = performance.now();
-  const tick = (now) => {
-    const p = Math.min(1, (now - startTime) / duration);
-    const eased = 1 - Math.pow(1 - p, 3);
-    displayedScore.value = Math.round(startVal + (endVal - startVal) * eased);
-    if (p < 1) {
-      scoreAnimFrame = requestAnimationFrame(tick);
-    } else {
-      displayedScore.value = endVal;
-      scoreAnimFrame = null;
-    }
-  };
-  scoreAnimFrame = requestAnimationFrame(tick);
-}
+watch(selectedDate, (d) => {
+  ritualDay.value = getDayRitualState(d);
+});
 
 watch(
   () => daily.value?.score,
   (val) => {
     if (typeof val === 'number') {
-      animateScore(val);
       const dKey = daily.value?.date || '';
-      if (val >= 85 && dKey && lastCelebratedDate.value !== dKey) {
+      if (val >= 85 && dKey && lastCelebratedDate.value !== dKey && !showSealRitual.value) {
         lastCelebratedDate.value = dKey;
         playBronzeBell();
-        burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.5, y: 0.52 } });
+        burstGoldDust({ motionLevel: motionLevel.value, intensity: 'soft', origin: { x: 0.6, y: 0.45 } });
       }
     }
   },
@@ -327,39 +412,93 @@ onMounted(() => {
 <template>
   <div class="daily-page" :class="themeClass">
     <div class="daily-inner">
-      <!-- 24 Solar Term Dynamic WebGL Atmosphere Strip -->
-      <div v-if="solarTerm" class="solar-term-banner" :class="`season-${solarTerm.season || 'winter'}`">
-        <CelestialCanvasBg :theme="theme" :season="solarTerm.season || 'winter'" :motion-level="motionLevel" />
-        <div class="st-left st-fg">
-          <span class="st-seal">{{ solarTerm.current_term }}</span>
-          <div class="st-copy">
-            <strong>{{ solarTerm.poetry }}</strong>
-            <span>{{ solarTerm.lunar }} · 节气交令 {{ solarTerm.current_term_date }}</span>
+      <!-- Compact Top Sanctuary Header Bar (Frees Above-the-Fold Real Estate!) -->
+      <div class="sanctuary-topbar">
+        <div class="stb-left">
+          <div v-if="solarTerm" class="solar-pill" :title="`下个节气：${solarTerm.next_term}（${solarTerm.next_term_date?.slice(5)}）`">
+            <span class="sp-seal">{{ solarTerm.current_term }}</span>
+            <span class="sp-poetry">{{ solarTerm.poetry }}</span>
+          </div>
+
+          <div v-if="daily" class="stb-profile-wrap">
+            <button
+              type="button"
+              class="stb-profile-btn"
+              data-tour="profile-card"
+              @click="showProfileMenu = !showProfileMenu"
+            >
+              <span class="stbp-dot" />
+              <strong>{{ daily.active_profile?.label || '体验命盘' }}</strong>
+              <span v-if="daily.active_profile?.is_demo" class="demo-chip">示例</span>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+
+            <!-- Profile Switcher Popover -->
+            <div v-if="showProfileMenu" class="profile-popover stb-popover">
+              <div class="pop-title">切换生效命盘</div>
+              <button
+                v-for="ap in appProfiles"
+                :key="'app-' + ap.id"
+                type="button"
+                class="pop-item"
+                @click="onSwitchAppProfile(ap.id)"
+              >
+                <span>{{ ap.name }} · {{ ap.relation_tag }}{{ ap.is_primary ? '（主）' : '' }}</span>
+                <span class="pop-sub">{{ ap.bazi_summary || ap.birth_date }}</span>
+              </button>
+              <button
+                v-for="p in mockDb.profiles"
+                :key="p.id"
+                type="button"
+                class="pop-item"
+                @click="onSwitchProfile(p.id, false)"
+              >
+                <span>{{ p.label }}</span>
+                <span class="pop-sub">{{ p.bazi_summary || p.birth_date }}</span>
+              </button>
+              <button type="button" class="pop-item" @click="onSwitchProfile(null, true)">
+                <span>内置体验命盘（1998-05-12 广州）</span>
+                <span class="pop-sub">戊寅 丁巳 己未 戊辰</span>
+              </button>
+              <button type="button" class="pop-item create" @click="showProfileMenu = false; emit('open-natal')">
+                + 去三盘对照台录入新命盘
+              </button>
+            </div>
           </div>
         </div>
-        <div class="st-right st-fg">
-          <span>下个节气：<strong>{{ solarTerm.next_term }}</strong>（{{ solarTerm.next_term_date?.slice(5) }}）</span>
+
+        <div class="stb-right">
+          <button
+            v-if="daily && daily.date === todayIso && !showSealRitual"
+            type="button"
+            class="stb-mini-btn"
+            title="重温今日玉印解封仪式"
+            @click="onReplaySeal"
+          >
+            重温解印
+          </button>
+          <button type="button" class="stb-mini-btn" @click="launchTour">聚光灯导览</button>
+          <button type="button" class="stb-mini-btn" @click="store.toggleHomeGuide()">
+            {{ homeGuideCollapsed ? '功能地图 ▾' : '收起地图 ▴' }}
+          </button>
         </div>
       </div>
 
-      <!-- Homepage Collapsible 3-Step Quick-Start Guide & Feature Map -->
-      <section class="home-guide" :class="{ collapsed: homeGuideCollapsed }">
+      <!-- On-Demand Collapsible 3-Step Feature Map (Collapsed by Default!) -->
+      <section v-if="!homeGuideCollapsed" class="home-guide">
         <div class="hg-bar">
           <div class="hg-title-row">
             <span class="hg-badge">新手导览</span>
             <strong>三步上手「国学命理」· 全站功能地图</strong>
-            <span v-if="homeGuideCollapsed" class="hg-mini-hint">一键排三盘、查大运流月流日、抽百签塔罗、50 篇典籍溯源对话</span>
           </div>
           <div class="hg-actions">
-            <button type="button" class="hg-link" @click="launchTour">聚光灯导览</button>
             <button type="button" class="hg-link" @click="store.openGuideModal()">完整教程</button>
-            <button type="button" class="hg-toggle" @click="store.toggleHomeGuide()">
-              {{ homeGuideCollapsed ? '展开导览 ▾' : '收起 ▴' }}
-            </button>
+            <button type="button" class="hg-toggle" @click="store.toggleHomeGuide()">收起 ▴</button>
           </div>
         </div>
-
-        <div v-if="!homeGuideCollapsed" class="hg-body">
+        <div class="hg-body">
           <div class="hg-steps">
             <button type="button" class="hg-step" @click="emit('navigate', 'profile')">
               <span class="hgs-n">1</span>
@@ -396,7 +535,346 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- 7-Day Date Ribbon + Weekly Toggle -->
+      <!-- Yesterday's Intention Verification Callback Capsule (Peak-End Reflection Loop) -->
+      <div v-if="yesterdayCallback" class="yesterday-capsule">
+        <div class="yc-text">
+          <span class="yc-badge">昨日应验回响</span>
+          <span>
+            昨日{{ yesterdayCallback.dayGanzhi ? `（${yesterdayCallback.dayGanzhi}日）` : '' }}你选择守护「<strong>{{ yesterdayCallback.intention.label }}</strong>」，回看一天实际感受如何？
+          </span>
+        </div>
+        <div class="yc-btns">
+          <button type="button" class="yc-btn" @click="onVerifyYesterday('很契合')">很契合</button>
+          <button type="button" class="yc-btn" @click="onVerifyYesterday('部分顺遂')">部分顺遂</button>
+          <button type="button" class="yc-btn" @click="onVerifyYesterday('有所起伏')">有所起伏</button>
+        </div>
+      </div>
+
+      <div v-if="ritualToast" class="ritual-toast">{{ ritualToast }}</div>
+
+      <!-- Shimmer Loading Skeleton -->
+      <div v-if="loading && !daily" class="daily-skeleton">
+        <div class="dsk-row">
+          <div class="dsk-circle" />
+          <div class="dsk-lines">
+            <span class="dsk-bar w-40" />
+            <span class="dsk-bar h-lg w-65" />
+            <span class="dsk-bar w-80" />
+          </div>
+        </div>
+        <div class="dsk-grid2">
+          <div class="dsk-box" />
+          <div class="dsk-box" />
+        </div>
+      </div>
+
+      <!-- ===================================================================
+           TIER 1: ABOVE-THE-FOLD EASTERN CELESTIAL SANCTUARY HERO
+           Left: Interactive Three.js 3D Armillary Sphere (360° Drag & Click)
+           Right: Daily Imperial Seal Crack Ritual -> CBT Tactical Stance + NumberFlow + Micro-Action + Intention
+           =================================================================== -->
+      <section v-if="daily" class="sanctuary-hero hero-panel-vfx" :class="{ 'is-switching': switchingDate }" data-tour="daily-hero">
+        <BorderBeam :active="motionLevel !== 'minimal'" :duration="6.5" />
+
+        <!-- Subtle Rotating 12-Branch Celestial Astrolabe Watermark -->
+        <svg
+          v-if="motionLevel !== 'minimal'"
+          class="hero-astrolabe-watermark"
+          viewBox="0 0 320 320"
+          aria-hidden="true"
+        >
+          <g class="astro-ring-outer">
+            <circle cx="160" cy="160" r="146" fill="none" stroke="rgba(207,169,98,0.28)" stroke-width="1" stroke-dasharray="4 6" />
+            <circle cx="160" cy="160" r="122" fill="none" stroke="rgba(40,134,124,0.24)" stroke-width="1" />
+            <text
+              v-for="(br, bi) in ['子','丑','寅','卯','辰','巳','午','未','申','酉','戌','亥']"
+              :key="br"
+              :x="160 + 134 * Math.cos(((bi * 30 - 90) * Math.PI) / 180)"
+              :y="160 + 134 * Math.sin(((bi * 30 - 90) * Math.PI) / 180) + 4"
+              text-anchor="middle"
+              class="ast-glyph"
+            >{{ br }}</text>
+          </g>
+          <g class="astro-ring-inner">
+            <circle cx="160" cy="160" r="94" fill="none" stroke="rgba(207,169,98,0.24)" stroke-width="1" stroke-dasharray="2 5" />
+            <text
+              v-for="(tg, ti) in ['☰','☱','☲','☳','☴','☵','☶','☷']"
+              :key="tg"
+              :x="160 + 106 * Math.cos(((ti * 45 - 90) * Math.PI) / 180)"
+              :y="160 + 106 * Math.sin(((ti * 45 - 90) * Math.PI) / 180) + 4"
+              text-anchor="middle"
+              class="ast-tri"
+            >{{ tg }}</text>
+          </g>
+        </svg>
+
+        <div class="sanctuary-grid">
+          <!-- Left Stage: Three.js 3D Interactive Armillary Sphere -->
+          <div class="sanctuary-orb-col">
+            <ArmillarySphere3D
+              :height="304"
+              :dominant-element="cbtStance?.dominantWx || '木'"
+              :day-master-element="dayMasterWx"
+              :day-ganzhi="daily.day_ganzhi"
+              :theme="theme"
+              :motion-level="motionLevel"
+            />
+          </div>
+
+          <!-- Right Stage: Daily Imperial Seal Ritual OR Unsealed CBT Sanctuary -->
+          <div class="sanctuary-ritual-col">
+            <DailySealRitual
+              v-if="showSealRitual"
+              :day-ganzhi="daily.day_ganzhi"
+              :date-label="`${daily.date} ${daily.weekday}`"
+              :lunar-label="daily.lunar_label"
+              :motion-level="motionLevel"
+              @unseal="onUnsealDaily"
+              @skip-forever="onSkipSealForever"
+            />
+
+            <div v-else class="sanctuary-unsealed">
+              <div class="hero-head-row">
+                <div class="hero-kicker-group">
+                  <span class="hero-kicker">{{ daily.date }} {{ daily.weekday }} · {{ daily.lunar_label }} · 流日 {{ daily.day_ganzhi }}</span>
+                  <span v-if="scoreDelta !== null" class="delta-pill" :class="{ up: scoreDelta > 0, down: scoreDelta < 0 }">
+                    {{ scoreDelta > 0 ? `较昨日 +${scoreDelta}` : scoreDelta < 0 ? `较昨日 ${scoreDelta}` : '与昨日持平' }}
+                  </span>
+                </div>
+                <button type="button" class="factor-toggle" @click="showScoreDetail = !showScoreDetail">
+                  {{ showScoreDetail ? '收起依据' : '评分依据' }}
+                </button>
+              </div>
+
+              <!-- Editorial Stance Headline + Vertical Cinnabar Seal + NumberFlow Score Ring -->
+              <div class="sanctuary-title-row">
+                <div class="st-title-block">
+                  <div class="st-eyebrow">
+                    <span class="arch-pill">{{ daily.ten_god }}当值</span>
+                    <span class="arch-pill soft">{{ daily.day_title }}</span>
+                    <span class="arch-pill soft">{{ daily.tagline }}</span>
+                  </div>
+                  <div class="st-headline-flex">
+                    <h2 class="sanctuary-headline">{{ cbtStance?.stanceTitle || daily.day_title }}</h2>
+                    <span v-if="cbtStance?.sealGlyph" class="cinnabar-vert-seal" aria-hidden="true">{{ cbtStance.sealGlyph }}</span>
+                  </div>
+                  <p class="sanctuary-mantra">「{{ cbtStance?.mantra }}」</p>
+                </div>
+
+                <!-- Apple-grade NumberFlow Energy Ring -->
+                <div class="orbital-gauge compact-gauge">
+                  <svg viewBox="0 0 120 120" width="102" height="102">
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="54"
+                      fill="none"
+                      stroke="rgba(207, 169, 98, 0.48)"
+                      stroke-width="1"
+                      stroke-dasharray="3 5"
+                      class="orbit-ring"
+                    />
+                    <circle cx="60" cy="60" r="44" fill="none" stroke="var(--border-hairline)" stroke-width="7.5" />
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="44"
+                      fill="none"
+                      stroke="var(--jade-700)"
+                      stroke-width="7.5"
+                      stroke-linecap="round"
+                      :stroke-dasharray="ringCircumference"
+                      :stroke-dashoffset="ringOffset"
+                      transform="rotate(-90 60 60)"
+                      class="progress-arc"
+                    />
+                  </svg>
+                  <div class="gauge-center">
+                    <strong class="gauge-num">
+                      <NumberFlow :value="daily.score" />
+                    </strong>
+                    <span class="gauge-unit">能量分</span>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="showScoreDetail && daily.score_factors?.length" class="factors-bar">
+                <span v-for="f in daily.score_factors" :key="f" class="factor-chip">{{ f }}</span>
+              </div>
+
+              <!-- CBT Empowering 3-Minute Micro-Action Card -->
+              <button
+                v-if="cbtStance?.microAction"
+                type="button"
+                class="micro-action-card"
+                :class="{ done: ritualDay.microActionDone }"
+                @click="onToggleMicroAction"
+              >
+                <span class="ma-check" aria-hidden="true">
+                  <svg v-if="ritualDay.microActionDone" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M4.5 10.5l3.5 3.5 7.5-8" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <div class="ma-copy">
+                  <div class="ma-head">
+                    <span class="ma-tag">3 分钟微行动锦囊</span>
+                    <span class="ma-status">{{ ritualDay.microActionDone ? '已达成 ✦' : '轻点完成并点亮星宿' }}</span>
+                  </div>
+                  <strong>{{ cbtStance.microAction.title }}</strong>
+                  <p>{{ cbtStance.microAction.detail }}</p>
+                </div>
+              </button>
+
+              <!-- Morning Intention Selector (4 Tactile Seals) -->
+              <div class="intention-strip">
+                <div class="int-head">
+                  <span>今日守护一念</span>
+                  <span v-if="selectedIntentionObj" class="int-affirm">{{ selectedIntentionObj.affirmation }}</span>
+                  <span v-else class="int-hint">选一枚心念印记，明日温柔回访应验</span>
+                </div>
+                <div class="int-pills">
+                  <button
+                    v-for="item in MORNING_INTENTIONS"
+                    :key="item.key"
+                    type="button"
+                    class="int-pill"
+                    :class="{ active: ritualDay.intentionKey === item.key }"
+                    :title="item.tone"
+                    @click="onPickIntention(item)"
+                  >
+                    <i class="int-glyph">{{ item.glyph }}</i>
+                    <span>{{ item.label }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Primary Sanctuary Actions -->
+              <div class="hero-actions">
+                <button type="button" class="btn-solid" @click="askAiToday">AI 深度典籍解读今日</button>
+                <button type="button" class="btn-outline" @click="emit('open-report')">全景报告</button>
+                <button type="button" class="btn-outline" @click="openDailyShare">日签分享长图</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           TIER 2: INTERACTIVE DISCOVERY BENTO
+           Left: Gold-Foil Scratch Card Blind Box + Compact Four Pillars
+           Right: 28-Mansion Constellation Strip + Streamlined Mood Journal
+           =================================================================== -->
+      <div v-if="daily" class="discovery-grid">
+        <div class="disc-col">
+          <GoldFoilScratchCard
+            v-if="cbtStance?.blindBox"
+            :revealed="ritualDay.scratched"
+            :blind-box="cbtStance.blindBox"
+            :date-key="daily.date"
+            :motion-level="motionLevel"
+            @revealed="onScratchRevealed"
+            @open-wallpaper="showColorWallpaper = true"
+          />
+
+          <section class="companion-card profile-card compact-pillars-card">
+            <div class="cc-head">
+              <div class="profile-title-row">
+                <strong>本命四柱 · {{ daily.active_profile?.label || '体验命盘' }}</strong>
+                <span v-if="daily.active_profile?.astro_summary?.sun_sign" class="sun-mini-tag">
+                  太阳{{ daily.active_profile.astro_summary.sun_sign }}
+                </span>
+              </div>
+              <button type="button" class="text-link-btn" @click="emit('open-natal')">
+                {{ daily.active_profile?.is_demo ? '填入我的生辰' : '三盘对照 →' }}
+              </button>
+            </div>
+            <div class="vertical-pillars">
+              <div v-for="col in pillarCols" :key="col.label" class="vp-col" :class="{ isDay: col.isDay }">
+                <span class="vp-lbl">{{ col.label }}</span>
+                <span class="vp-char" :style="charStyle(col.gan)">{{ col.gan }}</span>
+                <span class="vp-char" :style="charStyle(col.zhi)">{{ col.zhi }}</span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="disc-col">
+          <ConstellationMiniStrip :lit-count="litDates.length" :today-lit="todayLit" />
+
+          <!-- Daily Mood & Verification Journal -->
+          <section class="companion-card mood-card">
+            <div class="cc-head">
+              <div class="profile-title-row">
+                <strong>心情与应验随记</strong>
+                <span v-if="moodSavedTip" class="saved-tip">{{ moodSavedTip }}</span>
+              </div>
+              <button type="button" class="text-link-btn" @click="showMoodHistory = !showMoodHistory">
+                {{ showMoodHistory ? '收起记录' : `历史 (${moods.length})` }}
+              </button>
+            </div>
+
+            <div class="mood-faces">
+              <button
+                v-for="m in MOOD_OPTIONS"
+                :key="m.key"
+                type="button"
+                class="mood-btn"
+                :class="{ active: selectedMood === m.key }"
+                @click="selectedMood = m.key"
+              >
+                <svg v-if="m.key === 'great'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <circle cx="12" cy="12" r="9" />
+                  <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+                  <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+                  <path d="M8.5 14.5c1 1.6 2.2 2.2 3.5 2.2s2.5-.6 3.5-2.2" stroke-linecap="round" />
+                </svg>
+                <svg v-else-if="m.key === 'steady'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <circle cx="12" cy="12" r="9" />
+                  <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+                  <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+                  <path d="M9 15h6" stroke-linecap="round" />
+                </svg>
+                <svg v-else viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <circle cx="12" cy="12" r="9" />
+                  <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+                  <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+                  <path d="M9 16c1-1.2 2-1.7 3-1.7s2 .5 3 1.7" stroke-linecap="round" />
+                </svg>
+                <span>{{ m.label }}</span>
+              </button>
+            </div>
+
+            <form class="mood-input-row" @submit.prevent="onSaveMood">
+              <input
+                v-model="moodNote"
+                type="text"
+                class="mood-input"
+                placeholder="记下一句今日觉察，或干支应验…"
+              />
+              <button type="submit" class="mood-save-btn" :disabled="!moodNote.trim()">记一笔</button>
+            </form>
+
+            <div v-if="moodInsight" class="mood-insight-strip">
+              <span>累计打卡 <strong>{{ moodInsight.total }}</strong> 天 · 顺畅占比 <strong>{{ moodInsight.greatPct }}%</strong></span>
+              <span v-if="moodInsight.topTenGod"> · 高频值日十神：<strong>{{ moodInsight.topTenGod }}</strong></span>
+            </div>
+
+            <div v-if="showMoodHistory" v-auto-animate class="mood-history">
+              <div v-if="!moods.length" class="mh-empty">暂无心情应验记录。</div>
+              <div v-for="item in moods.slice(0, 5)" :key="item.id" class="mh-row">
+                <span class="mh-date">{{ item.target_date }}</span>
+                <span class="mh-tag">{{ MOOD_OPTIONS.find((x) => x.key === item.mood)?.label || item.mood }}</span>
+                <span class="mh-note">{{ item.note }}</span>
+                <button type="button" class="mh-del" title="删除" @click="store.deleteDailyMood(item.id)">×</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ===================================================================
+           TIER 3: 7-DAY RHYTHM BAR + DEEP MULTI-SYSTEM EVIDENCE TABS
+           =================================================================== -->
       <div class="ribbon-bar">
         <div class="ribbon-days">
           <button
@@ -424,196 +902,40 @@ onMounted(() => {
         </button>
       </div>
 
-      <!-- 3-System Segmented Switcher -->
-      <div class="sys-switcher">
-        <button
-          type="button"
-          class="sys-tab"
-          :class="{ active: activeSystemTab === 'bazi' }"
-          @click="activeSystemTab = 'bazi'"
-        >
-          八字日签
-        </button>
-        <button
-          type="button"
-          class="sys-tab"
-          :class="{ active: activeSystemTab === 'astro' }"
-          @click="activeSystemTab = 'astro'"
-        >
-          占星天象
-        </button>
-        <button
-          type="button"
-          class="sys-tab"
-          :class="{ active: activeSystemTab === 'almanac' }"
-          @click="activeSystemTab = 'almanac'"
-        >
-          黄历宜忌
-        </button>
-      </div>
-
-      <!-- Top Companion Strip: Active Profile Pillars + Mood Journal -->
-      <div v-if="daily" class="companion-grid">
-        <!-- Profile & Color-Coded Vertical Pillars -->
-        <section class="companion-card profile-card" data-tour="profile-card">
-          <BorderBeam :active="!daily.active_profile?.is_demo && motionLevel === 'rich'" :duration="9" />
-          <div class="cc-head">
-            <div class="profile-title-row">
-              <strong>{{ daily.active_profile?.label || '体验命盘' }}</strong>
-              <span v-if="daily.active_profile?.is_demo" class="demo-chip">示例</span>
-              <button
-                type="button"
-                class="switch-btn"
-                title="切换已存命盘或填入我的生辰"
-                @click="showProfileMenu = !showProfileMenu"
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M7 8h11l-3-3M17 16H6l3 3" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-                <span>切换</span>
-              </button>
-            </div>
-            <button type="button" class="text-link-btn" @click="emit('open-natal')">
-              {{ daily.active_profile?.is_demo ? '填入我的生辰' : '重新排盘' }}
-            </button>
-          </div>
-
-          <!-- Profile Switcher Popover -->
-          <div v-if="showProfileMenu" class="profile-popover">
-            <div class="pop-title">切换生效命盘</div>
-            <button
-              v-for="ap in appProfiles"
-              :key="'app-' + ap.id"
-              type="button"
-              class="pop-item"
-              @click="onSwitchAppProfile(ap.id)"
-            >
-              <span>{{ ap.name }} · {{ ap.relation_tag }}{{ ap.is_primary ? '（主）' : '' }}</span>
-              <span class="pop-sub">{{ ap.bazi_summary || ap.birth_date }}</span>
-            </button>
-            <button
-              v-for="p in mockDb.profiles"
-              :key="p.id"
-              type="button"
-              class="pop-item"
-              @click="onSwitchProfile(p.id, false)"
-            >
-              <span>{{ p.label }}</span>
-              <span class="pop-sub">{{ p.bazi_summary || p.birth_date }}</span>
-            </button>
-            <button type="button" class="pop-item" @click="onSwitchProfile(null, true)">
-              <span>内置体验命盘（1998-05-12 广州）</span>
-              <span class="pop-sub">戊寅 丁巳 己未 戊辰</span>
-            </button>
-            <button type="button" class="pop-item create" @click="showProfileMenu = false; emit('open-natal')">
-              + 去三盘对照台录入新命盘
-            </button>
-          </div>
-
-          <!-- Vertical Wu Xing Color-Coded Pillars -->
-          <div class="vertical-pillars">
-            <div v-for="col in pillarCols" :key="col.label" class="vp-col" :class="{ isDay: col.isDay }">
-              <span class="vp-lbl">{{ col.label }}</span>
-              <span class="vp-char" :style="charStyle(col.gan)">{{ col.gan }}</span>
-              <span class="vp-char" :style="charStyle(col.zhi)">{{ col.zhi }}</span>
-            </div>
-          </div>
-          <div class="profile-foot">
-            <span>流日：<strong>{{ daily.day_ganzhi }}</strong>（{{ daily.lunar_label }}）</span>
-            <span v-if="daily.active_profile?.astro_summary?.sun_sign">
-              太阳{{ daily.active_profile.astro_summary.sun_sign }}
-            </span>
-          </div>
-        </section>
-
-        <!-- Daily Mood & Verification Journal -->
-        <section class="companion-card mood-card">
-          <div class="cc-head">
-            <div class="profile-title-row">
-              <strong>心情与应验记录</strong>
-              <span v-if="moodSavedTip" class="saved-tip">{{ moodSavedTip }}</span>
-            </div>
-            <button type="button" class="text-link-btn" @click="showMoodHistory = !showMoodHistory">
-              {{ showMoodHistory ? '收起记录' : `历史 (${moods.length})` }}
-            </button>
-          </div>
-
-          <div class="mood-faces">
-            <button
-              v-for="m in MOOD_OPTIONS"
-              :key="m.key"
-              type="button"
-              class="mood-btn"
-              :class="{ active: selectedMood === m.key }"
-              @click="selectedMood = m.key"
-            >
-              <svg v-if="m.key === 'great'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7">
-                <circle cx="12" cy="12" r="9" />
-                <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
-                <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
-                <path d="M8.5 14.5c1 1.6 2.2 2.2 3.5 2.2s2.5-.6 3.5-2.2" stroke-linecap="round" />
-              </svg>
-              <svg v-else-if="m.key === 'steady'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7">
-                <circle cx="12" cy="12" r="9" />
-                <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
-                <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
-                <path d="M9 15h6" stroke-linecap="round" />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7">
-                <circle cx="12" cy="12" r="9" />
-                <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
-                <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
-                <path d="M9 16c1-1.2 2-1.7 3-1.7s2 .5 3 1.7" stroke-linecap="round" />
-              </svg>
-              <span>{{ m.label }}</span>
-            </button>
-          </div>
-
-          <form class="mood-input-row" @submit.prevent="onSaveMood">
-            <input
-              v-model="moodNote"
-              type="text"
-              class="mood-input"
-              placeholder="记录今天的感受，或干支能量的应验…"
+      <!-- Motion-V Spring Segmented Switcher -->
+      <LayoutGroup id="daily-sys-tabs">
+        <div class="sys-switcher spring-switcher">
+          <button
+            v-for="tab in [
+              { key: 'bazi', label: '八字日签与建议' },
+              { key: 'astro', label: '占星天象行运' },
+              { key: 'almanac', label: '传统黄历宜忌' },
+            ]"
+            :key="tab.key"
+            type="button"
+            class="sys-tab spring-tab"
+            :class="{ active: activeSystemTab === tab.key }"
+            @click="activeSystemTab = tab.key"
+          >
+            <Motion
+              v-if="activeSystemTab === tab.key"
+              as="span"
+              layout-id="daily-sys-pill"
+              class="sys-spring-bg"
+              :transition="{ type: 'spring', stiffness: 460, damping: 34 }"
             />
-            <button type="submit" class="mood-save-btn" :disabled="!moodNote.trim()">记一笔</button>
-          </form>
-
-          <div v-if="moodInsight" class="mood-insight-strip">
-            <span>累计打卡 <strong>{{ moodInsight.total }}</strong> 天 · 顺畅占比 <strong>{{ moodInsight.greatPct }}%</strong></span>
-            <span v-if="moodInsight.topTenGod"> · 高频值日十神：<strong>{{ moodInsight.topTenGod }}</strong></span>
-          </div>
-
-          <div v-if="showMoodHistory" class="mood-history">
-            <div v-if="!moods.length" class="mh-empty">暂无心情应验记录。</div>
-            <div v-for="item in moods.slice(0, 5)" :key="item.id" class="mh-row">
-              <span class="mh-date">{{ item.target_date }}</span>
-              <span class="mh-tag">{{ MOOD_OPTIONS.find((x) => x.key === item.mood)?.label || item.mood }}</span>
-              <span class="mh-note">{{ item.note }}</span>
-              <button type="button" class="mh-del" title="删除" @click="store.deleteDailyMood(item.id)">×</button>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <!-- Shimmer Loading Skeleton -->
-      <div v-if="loading && !daily" class="daily-skeleton">
-        <div class="dsk-row">
-          <div class="dsk-circle" />
-          <div class="dsk-lines">
-            <span class="dsk-bar w-40" />
-            <span class="dsk-bar h-lg w-65" />
-            <span class="dsk-bar w-80" />
-          </div>
+            <span class="sys-tab-lbl">{{ tab.label }}</span>
+          </button>
         </div>
-        <div class="dsk-grid2">
-          <div class="dsk-box" />
-          <div class="dsk-box" />
-        </div>
+      </LayoutGroup>
+
+      <!-- Subtle top shimmer indicator when fetching an uncached date -->
+      <div class="switch-progress-track" :class="{ active: switchingDate }" aria-hidden="true">
+        <div class="switch-progress-bar" />
       </div>
 
       <!-- VIEW A: Weekly 7-Day Trend View -->
-      <section v-else-if="activeSystemTab === 'weekly' && weekly" class="hero-panel">
+      <section v-if="activeSystemTab === 'weekly' && weekly" class="hero-panel">
         <div class="hero-top-row">
           <div>
             <h2 class="hero-title">未来七日能量走势</h2>
@@ -669,121 +991,17 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- Subtle top shimmer indicator when fetching an uncached date -->
-      <div class="switch-progress-track" :class="{ active: switchingDate }" aria-hidden="true">
-        <div class="switch-progress-bar" />
-      </div>
-
-      <!-- VIEW B: Bazi Daily Fortune Hero -->
+      <!-- VIEW B: Bazi Deep Daily Guidance & Advice -->
       <Transition name="day-fade" mode="out-in">
       <div v-if="daily && activeSystemTab === 'bazi'" :key="'bazi-' + daily.date" class="day-view-wrap">
-        <section class="hero-panel hero-panel-vfx" :class="{ 'is-switching': switchingDate }" data-tour="daily-hero">
-          <BorderBeam :active="motionLevel !== 'minimal'" :duration="6.5" />
-          <!-- Rotating Celestial 12-Branch & Bagua Astrolabe Watermark -->
-          <svg
-            v-if="motionLevel !== 'minimal'"
-            class="hero-astrolabe-watermark"
-            viewBox="0 0 320 320"
-            aria-hidden="true"
-          >
-            <g class="astro-ring-outer">
-              <circle cx="160" cy="160" r="146" fill="none" stroke="rgba(207,169,98,0.28)" stroke-width="1" stroke-dasharray="4 6" />
-              <circle cx="160" cy="160" r="122" fill="none" stroke="rgba(40,134,124,0.24)" stroke-width="1" />
-              <text
-                v-for="(br, bi) in ['子','丑','寅','卯','辰','巳','午','未','申','酉','戌','亥']"
-                :key="br"
-                :x="160 + 134 * Math.cos(((bi * 30 - 90) * Math.PI) / 180)"
-                :y="160 + 134 * Math.sin(((bi * 30 - 90) * Math.PI) / 180) + 4"
-                text-anchor="middle"
-                class="ast-glyph"
-              >{{ br }}</text>
-            </g>
-            <g class="astro-ring-inner">
-              <circle cx="160" cy="160" r="94" fill="none" stroke="rgba(207,169,98,0.24)" stroke-width="1" stroke-dasharray="2 5" />
-              <text
-                v-for="(tg, ti) in ['☰','☱','☲','☳','☴','☵','☶','☷']"
-                :key="tg"
-                :x="160 + 106 * Math.cos(((ti * 45 - 90) * Math.PI) / 180)"
-                :y="160 + 106 * Math.sin(((ti * 45 - 90) * Math.PI) / 180) + 4"
-                text-anchor="middle"
-                class="ast-tri"
-              >{{ tg }}</text>
-            </g>
-          </svg>
+        <section class="hero-panel" :class="{ 'is-switching': switchingDate }">
           <div class="hero-head-row">
-            <div class="hero-kicker-group">
-              <span class="hero-kicker">今日运势 · {{ daily.date }} {{ daily.weekday }}</span>
-              <span v-if="scoreDelta !== null" class="delta-pill" :class="{ up: scoreDelta > 0, down: scoreDelta < 0 }">
-                {{ scoreDelta > 0 ? `较昨日 +${scoreDelta} 分` : scoreDelta < 0 ? `较昨日 ${scoreDelta} 分` : '与昨日持平' }}
-              </span>
-            </div>
-            <button type="button" class="factor-toggle" @click="showScoreDetail = !showScoreDetail">
-              {{ showScoreDetail ? '收起评分依据' : '查看评分依据' }}
-            </button>
-          </div>
-
-          <!-- 3D Parallax Orbital Score Ring + Daily Ten-God Archetype -->
-          <AtroposCard
-            :disabled="motionLevel === 'minimal'"
-            :holo="motionLevel !== 'minimal'"
-            :rotate-x-max="11"
-            :rotate-y-max="11"
-            :active-offset="28"
-            class="hero-atropos-wrap"
-          >
-          <div class="orbital-hero">
-            <div class="orbital-gauge" data-atropos-offset="5">
-              <svg viewBox="0 0 120 120" width="118" height="118">
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="54"
-                  fill="none"
-                  stroke="#d4c6b0"
-                  stroke-width="1"
-                  stroke-dasharray="3 5"
-                  class="orbit-ring"
-                />
-                <circle cx="60" cy="60" r="44" fill="none" stroke="var(--border-hairline)" stroke-width="8" />
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="44"
-                  fill="none"
-                  stroke="var(--jade-700)"
-                  stroke-width="8"
-                  stroke-linecap="round"
-                  :stroke-dasharray="ringCircumference"
-                  :stroke-dashoffset="ringOffset"
-                  transform="rotate(-90 60 60)"
-                  class="progress-arc"
-                />
-              </svg>
-              <div class="gauge-center">
-                <strong class="gauge-num">
-                  <NumberTicker :value="daily.score" :disabled="motionLevel === 'minimal'" />
-                </strong>
-                <span class="gauge-unit">分</span>
-              </div>
-            </div>
-
-            <div class="archetype-copy" data-atropos-offset="3">
-              <div class="arch-pre">今日是你的</div>
-              <h2 class="arch-title">{{ daily.day_title }}</h2>
-              <div class="arch-tags">
-                <span class="arch-pill">{{ daily.ten_god }}当值</span>
-                <span class="arch-pill soft">{{ daily.tagline }}</span>
-                <span class="arch-pill soft">流日 {{ daily.day_ganzhi }}</span>
-              </div>
-            </div>
-          </div>
-          </AtroposCard>
-
-          <div v-if="showScoreDetail && daily.score_factors?.length" class="factors-bar">
-            <span v-for="f in daily.score_factors" :key="f" class="factor-chip">{{ f }}</span>
+            <span class="hero-kicker">八字流日详批 · {{ daily.day_ganzhi }}（{{ daily.ten_god }}当值）</span>
+            <span class="cbt-reframe-chip">正向认知重构</span>
           </div>
 
           <p class="hero-summary">{{ daily.summary }}</p>
+          <p v-if="cbtStance?.reframeNote" class="cbt-note-line">{{ cbtStance.reframeNote }}</p>
 
           <!-- 2-Column Concrete Daily Advice vs Avoid -->
           <div class="advice-grid">
@@ -793,7 +1011,7 @@ onMounted(() => {
                   <circle cx="10" cy="10" r="8" />
                   <path d="M6.5 10.3l2.3 2.3 4.8-5.1" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
-                <span>今日建议</span>
+                <span>今日宜行</span>
               </div>
               <ul>
                 <li v-for="(s, idx) in daily.suggest" :key="idx">{{ s }}</li>
@@ -806,19 +1024,12 @@ onMounted(() => {
                   <circle cx="10" cy="10" r="8" />
                   <path d="M7.2 7.2l5.6 5.6M12.8 7.2l-5.6 5.6" stroke-linecap="round" />
                 </svg>
-                <span>今日避免</span>
+                <span>今日留意</span>
               </div>
               <ul>
                 <li v-for="(a, idx) in daily.avoid" :key="idx">{{ a }}</li>
               </ul>
             </div>
-          </div>
-
-          <!-- Action Footer -->
-          <div class="hero-actions">
-            <button type="button" class="btn-solid" @click="askAiToday">AI 深度典籍解读今日</button>
-            <button type="button" class="btn-outline" @click="emit('open-report')">生成全景深度报告</button>
-            <button type="button" class="btn-outline" @click="openDailyShare">生成日签分享长图</button>
           </div>
         </section>
 
@@ -972,7 +1183,571 @@ onMounted(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 26px 40px;
+  padding: 16px 26px 46px;
+}
+
+/* ==========================================================================
+   Phase A: Celestial Sanctuary Topbar, Hero Stage & Behavioral Psychology UI
+   ========================================================================== */
+.sanctuary-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.stb-left,
+.stb-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.solar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px 4px 6px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(12px);
+  font-size: 12px;
+  color: var(--ink-700);
+}
+
+.sp-seal {
+  background: var(--jade-900);
+  color: #f6e7c1;
+  font-family: var(--font-serif);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+
+.sp-poetry {
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stb-profile-wrap {
+  position: relative;
+}
+
+.stb-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--jade-950);
+  font-size: 12.5px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.stb-profile-btn:hover {
+  border-color: #cfa962;
+  transform: translateY(-1px);
+}
+
+.stbp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3bb0a4;
+  box-shadow: 0 0 8px rgba(59, 176, 164, 0.75);
+}
+
+.stb-popover {
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 260px;
+  z-index: 45;
+}
+
+.stb-mini-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-700);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+.stb-mini-btn:hover {
+  border-color: var(--jade-700);
+  color: var(--jade-950);
+}
+
+.yesterday-capsule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--tint-bazi-bg);
+  border: 1px solid var(--tint-bazi-border);
+  font-size: 12.5px;
+  color: var(--ink-700);
+}
+
+.yc-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.yc-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(207, 169, 98, 0.24);
+  color: var(--amber-700);
+}
+
+.yc-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.yc-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--jade-950);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.yc-btn:hover {
+  border-color: #cfa962;
+  background: var(--jade-50);
+}
+
+.ritual-toast {
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--jade-100);
+  border: 1px solid var(--jade-700);
+  color: var(--jade-950);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  animation: fade-rise 0.2s var(--ease-spring);
+}
+
+/* Above-the-Fold Celestial Sanctuary Stage */
+.sanctuary-hero {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 22px;
+  padding: 20px 22px;
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255, 248, 224, 0.14);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.sanctuary-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
+  gap: 22px;
+  align-items: center;
+}
+
+.sanctuary-orb-col {
+  min-width: 0;
+}
+
+.sanctuary-ritual-col {
+  min-width: 0;
+}
+
+.sanctuary-unsealed {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.sanctuary-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.st-title-block {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.st-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.st-headline-flex {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sanctuary-headline {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 34px;
+  line-height: 1.16;
+  letter-spacing: 0.04em;
+  color: var(--jade-950);
+}
+
+.cinnabar-vert-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(196, 73, 51, 0.72);
+  color: #d95d46;
+  background: rgba(196, 73, 51, 0.1);
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.sanctuary-mantra {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.62;
+  color: var(--ink-700);
+}
+
+.compact-gauge {
+  flex-shrink: 0;
+}
+
+.compact-gauge .gauge-center {
+  flex-direction: column;
+  gap: 1px;
+}
+
+.compact-gauge .gauge-num {
+  font-size: 28px;
+  line-height: 1.05;
+}
+
+.compact-gauge .gauge-unit {
+  font-size: 10.5px;
+  margin-top: 0;
+}
+
+/* 3-Min CBT Micro-Action Interactive Card */
+.micro-action-card {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  border-radius: 14px;
+  padding: 11px 13px;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.16s var(--ease-spring);
+}
+
+.micro-action-card:hover {
+  border-color: #cfa962;
+  transform: translateY(-1px);
+}
+
+.micro-action-card.done {
+  border-color: rgba(59, 176, 164, 0.65);
+  background: var(--jade-50);
+}
+
+.ma-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1.8px solid var(--jade-700);
+  background: var(--bg-surface);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.micro-action-card.done .ma-check {
+  background: var(--jade-700);
+  border-color: var(--jade-700);
+}
+
+.ma-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ma-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ma-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--amber-700);
+  background: rgba(207, 169, 98, 0.2);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.ma-status {
+  font-size: 11px;
+  color: var(--jade-700);
+  font-weight: 600;
+}
+
+.ma-copy strong {
+  font-size: 13.5px;
+  color: var(--jade-950);
+}
+
+.micro-action-card.done .ma-copy strong {
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
+.ma-copy p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-500);
+}
+
+/* Morning Intention Selector */
+.intention-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.int-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-700);
+}
+
+.int-hint {
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--ink-400);
+}
+
+.int-affirm {
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--amber-700);
+}
+
+.int-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.int-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 11px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--ink-700);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-spring), border-color 0.16s ease, background 0.16s ease;
+}
+
+.int-pill:hover {
+  border-color: #cfa962;
+  transform: translateY(-1px);
+}
+
+.int-pill.active {
+  border-color: #cfa962;
+  background: linear-gradient(135deg, rgba(207, 169, 98, 0.22), rgba(59, 176, 164, 0.16));
+  color: var(--jade-950);
+  box-shadow: 0 0 14px rgba(207, 169, 98, 0.24);
+}
+
+.int-glyph {
+  font-style: normal;
+  font-family: var(--font-serif);
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  background: rgba(207, 169, 98, 0.2);
+  color: var(--amber-700);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+}
+
+/* Tier 2 Discovery Grid */
+.discovery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.disc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sun-mini-tag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-500);
+}
+
+.cbt-reframe-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--jade-100);
+  color: var(--jade-700);
+}
+
+.cbt-note-line {
+  margin: -4px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-500);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border-left: 3px solid #cfa962;
+}
+
+/* Motion-V Spring Segmented Tabs */
+.spring-switcher {
+  display: inline-flex;
+  align-self: center;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(12px);
+  gap: 2px;
+}
+
+.spring-tab {
+  position: relative;
+  border: none !important;
+  border-bottom: none !important;
+  background: transparent;
+  padding: 7px 18px !important;
+  border-radius: 999px;
+  color: var(--ink-500);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.spring-tab.active {
+  color: var(--jade-950);
+  font-weight: 700;
+}
+
+.sys-spring-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--jade-100);
+  border: 1px solid rgba(59, 176, 164, 0.35);
+  z-index: 0;
+}
+
+.sys-tab-lbl {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 960px) {
+  .sanctuary-grid {
+    grid-template-columns: 1fr;
+  }
+  .discovery-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .sanctuary-hero {
+    padding: 15px 14px;
+    border-radius: 18px;
+  }
+  .sanctuary-title-row {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+  }
+  .sanctuary-headline {
+    font-size: 26px;
+  }
+  .int-pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sp-poetry {
+    display: none;
+  }
 }
 
 .solar-term-banner {

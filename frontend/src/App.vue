@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { Motion, LayoutGroup } from 'motion-v';
 import { useAgentStore } from './stores/agent.js';
 import { renderMarkdown } from './composables/useMarkdown.js';
 import { charColor } from './utils/wuxing.js';
@@ -37,6 +38,7 @@ const {
   theme,
   motionLevel,
   soundEnabled,
+  skipDailySeal,
   persona,
   appProfiles,
   savedReports,
@@ -513,7 +515,8 @@ function onDrawerLinkClick(e) {
       </div>
 
       <div class="sidebar-scroll">
-        <!-- Interactive Domain Studios -->
+        <!-- Interactive Domain Studios (with motion-v Spring Active Pill) -->
+        <LayoutGroup id="sidebar-studios">
         <nav class="side-group" aria-label="交互工作台" data-tour="sidebar-studios">
           <div class="group-title">工作台</div>
           <button
@@ -523,6 +526,13 @@ function onDrawerLinkClick(e) {
             :class="{ active: activeView === item.key }"
             @click="onStudioNavClick(item.key)"
           >
+            <Motion
+              v-if="activeView === item.key"
+              as="span"
+              layout-id="sidebar-active-pill"
+              class="nav-spring-pill"
+              :transition="{ type: 'spring', stiffness: 460, damping: 35 }"
+            />
             <svg v-if="item.key === 'daily'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
               <circle cx="12" cy="12" r="4.2" />
               <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" stroke-linecap="round" />
@@ -564,6 +574,13 @@ function onDrawerLinkClick(e) {
             :class="{ active: activeView === 'profile' }"
             @click="onStudioNavClick('profile')"
           >
+            <Motion
+              v-if="activeView === 'profile'"
+              as="span"
+              layout-id="sidebar-active-pill"
+              class="nav-spring-pill"
+              :transition="{ type: 'spring', stiffness: 460, damping: 35 }"
+            />
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
               <circle cx="12" cy="8.5" r="3.5" />
               <path d="M5.5 19.5c1.2-3.2 3.8-4.8 6.5-4.8s5.3 1.6 6.5 4.8" stroke-linecap="round" />
@@ -576,6 +593,13 @@ function onDrawerLinkClick(e) {
             :class="{ active: activeView === 'knowledge' }"
             @click="onStudioNavClick('knowledge')"
           >
+            <Motion
+              v-if="activeView === 'knowledge'"
+              as="span"
+              layout-id="sidebar-active-pill"
+              class="nav-spring-pill"
+              :transition="{ type: 'spring', stiffness: 460, damping: 35 }"
+            />
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65">
               <path d="M5 4.5h11a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 0 5 22V4.5z" />
               <path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H18.5" />
@@ -584,6 +608,7 @@ function onDrawerLinkClick(e) {
             <span v-if="kbDocCount > 0" class="badge-num">{{ kbDocCount }}</span>
           </button>
         </div>
+        </LayoutGroup>
 
         <!-- Recent Conversations -->
         <div v-if="conversations.length" class="side-group">
@@ -1425,8 +1450,16 @@ function onDrawerLinkClick(e) {
         </div>
 
         <div class="field-group">
-          <label>沉浸声景与聚光灯导览</label>
+          <label>仪式感、声景与聚光灯导览</label>
           <div class="pref-theme-row">
+            <button
+              type="button"
+              class="pref-theme-btn"
+              :class="{ active: !skipDailySeal }"
+              @click="store.toggleSkipDailySeal()"
+            >
+              {{ skipDailySeal ? '每日玉印解封：已跳过' : '每日玉印解封：已开启' }}
+            </button>
             <button
               type="button"
               class="pref-theme-btn"
@@ -1435,14 +1468,15 @@ function onDrawerLinkClick(e) {
             >
               {{ soundEnabled ? '东方声景：已开启' : '东方声景：静音' }}
             </button>
-            <button
-              type="button"
-              class="pref-theme-btn"
-              @click="launchSpotlightTour"
-            >
-              启动交互聚光灯导览 →
-            </button>
           </div>
+          <button
+            type="button"
+            class="pref-theme-btn"
+            style="width: 100%; margin-top: 8px"
+            @click="launchSpotlightTour"
+          >
+            启动全站交互聚光灯导览 →
+          </button>
         </div>
 
         <!-- Collapsible Advanced Connection (hidden by default unless GitHub Pages lacks backend) -->
@@ -1816,6 +1850,7 @@ function onDrawerLinkClick(e) {
 }
 
 .side-btn {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1823,12 +1858,29 @@ function onDrawerLinkClick(e) {
   border: none;
   background: transparent;
   color: var(--ink-700);
-  border-radius: 9px;
+  border-radius: 10px;
   padding: 8px 10px;
   font-size: 13.5px;
   cursor: pointer;
   text-align: left;
   transition: background 0.15s, color 0.15s;
+}
+
+.side-btn > svg,
+.side-btn > span {
+  position: relative;
+  z-index: 1;
+}
+
+.nav-spring-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: var(--jade-100);
+  border: 1px solid rgba(59, 176, 164, 0.34);
+  box-shadow: 0 2px 10px rgba(20, 73, 68, 0.12);
+  z-index: 0;
+  pointer-events: none;
 }
 
 .side-btn:hover {
@@ -1837,7 +1889,7 @@ function onDrawerLinkClick(e) {
 }
 
 .side-btn.active {
-  background: var(--jade-100);
+  background: transparent;
   color: var(--jade-950);
   font-weight: 600;
 }
@@ -3373,7 +3425,7 @@ function onDrawerLinkClick(e) {
     -webkit-overflow-scrolling: touch;
   }
   .chat-stage {
-    padding-bottom: 62px;
+    padding-bottom: 78px;
   }
   .modal-scrim {
     padding: 10px;
@@ -3395,19 +3447,23 @@ function onDrawerLinkClick(e) {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 60px;
-    padding-bottom: env(safe-area-inset-bottom, 0);
+    left: 12px;
+    right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    height: 58px;
+    padding: 4px 6px;
+    border-radius: 999px;
     background: var(--topbar-bg);
-    backdrop-filter: blur(12px);
-    border-top: 1px solid var(--border-hairline);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 10px 30px rgba(8, 18, 16, 0.34), inset 0 1px 0 rgba(255, 248, 224, 0.16);
     z-index: 60;
   }
   .mb-tab {
     border: none;
     background: transparent;
+    border-radius: 999px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -3417,9 +3473,11 @@ function onDrawerLinkClick(e) {
     font-size: 10.5px;
     cursor: pointer;
     padding: 4px 0;
+    transition: background 0.16s ease, color 0.16s ease;
   }
   .mb-tab.active {
-    color: var(--jade-900);
+    background: var(--jade-100);
+    color: var(--jade-950);
     font-weight: 700;
   }
 }

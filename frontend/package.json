@@ -11,6 +11,8 @@
     "test": "node --test test/utils.test.js"
   },
   "dependencies": {
+    "@formkit/auto-animate": "^0.11.0",
+    "@number-flow/vue": "^0.5.2",
     "atropos": "^2.0.2",
     "canvas-confetti": "^1.9.4",
     "dompurify": "^3.1.6",
@@ -18,8 +20,10 @@
     "echarts": "^6.1.0",
     "gsap": "^3.15.1",
     "markdown-it": "^14.1.0",
+    "motion-v": "^2.13.0",
     "ogl": "^1.0.11",
     "pinia": "^2.2.2",
+    "three": "^0.187.0",
     "vue": "^3.4.38",
     "vue-router": "^4.4.3"
   },

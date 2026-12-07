@@ -481,9 +481,10 @@ html[data-motion="minimal"] .vfx-gilt-pill {
   animation: none;
 }
 
-/* Global Frosted Glass Depth & Inspira-style Shimmer Primary CTAs */
+/* Global Frosted Glass Depth, Crystal Rim Light & Inspira-style Shimmer Primary CTAs */
 .panel-card,
 .hero-panel,
+.sanctuary-hero,
 .companion-card,
 .lucky-card,
 .command-bar,
@@ -495,8 +496,20 @@ html[data-motion="minimal"] .vfx-gilt-pill {
 .rep-toolbar-card,
 .ask-card,
 .draw-stage {
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
+}
+
+html[data-theme="dark"] .panel-card,
+html[data-theme="dark"] .hero-panel,
+html[data-theme="dark"] .sanctuary-hero,
+html[data-theme="dark"] .companion-card,
+html[data-theme="dark"] .scratch-shell,
+html[data-theme="dark"] .constellation-card,
+html[data-theme="dark"] .lucky-card,
+html[data-theme="dark"] .prompt-card,
+html[data-theme="dark"] .prof-card {
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255, 248, 224, 0.11);
 }
 
 .btn-solid,

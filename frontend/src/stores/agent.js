@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { setSoundEnabled, playGuqinPluck } from '../utils/vfx/soundscape.js';
+import { loadSkipDailySeal, saveSkipDailySeal } from '../utils/psychology.js';
 
 const STORAGE_KEY_CHATS = 'suanmin_chats_v1';
 const STORAGE_KEY_PROFILE = 'suanmin_active_profile_v1';
@@ -40,7 +41,7 @@ function loadInitialTheme() {
   } catch {
     /* ignore */
   }
-  return 'light';
+  return 'dark';
 }
 
 function applyThemeToDom(val) {
@@ -156,15 +157,21 @@ export const useAgentStore = defineStore('agent', () => {
   const homeGuideCollapsed = ref(
     (() => {
       try {
-        return localStorage.getItem(STORAGE_KEY_GUIDE_COLLAPSED) === '1';
+        return localStorage.getItem(STORAGE_KEY_GUIDE_COLLAPSED) !== '0';
       } catch {
-        return false;
+        return true;
       }
     })(),
   );
+  const skipDailySeal = ref(loadSkipDailySeal());
   const moods = ref([]);
   const cities = ref([]);
   const cityProvinces = ref([]);
+
+  function toggleSkipDailySeal() {
+    skipDailySeal.value = !skipDailySeal.value;
+    saveSkipDailySeal(skipDailySeal.value);
+  }
 
   function toggleHomeGuide() {
     homeGuideCollapsed.value = !homeGuideCollapsed.value;
@@ -1294,6 +1301,8 @@ export const useAgentStore = defineStore('agent', () => {
     showGuideModal,
     homeGuideCollapsed,
     toggleHomeGuide,
+    skipDailySeal,
+    toggleSkipDailySeal,
     openGuideModal,
     moods,
     cities,

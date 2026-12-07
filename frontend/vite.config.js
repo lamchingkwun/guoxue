@@ -13,6 +13,8 @@ export default defineConfig({
         manualChunks: {
           echarts: ['echarts'],
           gsap: ['gsap'],
+          three: ['three'],
+          motion: ['motion-v', '@number-flow/vue', '@formkit/auto-animate'],
           vfx: ['ogl', 'atropos', 'canvas-confetti', 'driver.js'],
         },
       },
