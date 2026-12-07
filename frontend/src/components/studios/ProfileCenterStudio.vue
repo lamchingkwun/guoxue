@@ -240,7 +240,9 @@ onMounted(() => {
           class="prof-card"
           :class="{ primary: p.is_primary }"
         >
-          <BorderBeam :active="p.is_primary && motionLevel !== 'minimal'" :duration="8.5" />
+          <template #overlay>
+            <BorderBeam :active="p.is_primary && motionLevel !== 'minimal'" :duration="8.5" />
+          </template>
           <div class="pf-top">
             <div class="pf-title-row">
               <strong>{{ p.name }}</strong>

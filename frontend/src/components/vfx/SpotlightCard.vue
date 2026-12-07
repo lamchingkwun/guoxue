@@ -40,6 +40,7 @@ function onLeave() {
   >
     <div v-if="!disabled" class="vfx-spot-layer" aria-hidden="true" />
     <div v-if="!disabled" class="vfx-spot-border" aria-hidden="true" />
+    <slot name="overlay" />
     <div class="vfx-spot-content">
       <slot />
     </div>

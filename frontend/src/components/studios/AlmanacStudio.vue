@@ -378,15 +378,23 @@ function askAiAlmanac() {
   font-size: 13.5px;
 }
 
+.studio-head {
+  flex-shrink: 0;
+}
+
 .studio-form,
 .panel-card,
 .hero-card {
   position: relative;
-  overflow: hidden;
+  flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   padding: 16px 20px;
+}
+
+.hero-card {
+  overflow: hidden;
 }
 
 .solar-seal-row {
@@ -522,6 +530,7 @@ function askAiAlmanac() {
 }
 
 .result-stack {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
