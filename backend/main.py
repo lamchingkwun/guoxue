@@ -1564,5 +1564,9 @@ if settings.frontend_dist.exists():
             raise HTTPException(status_code=404, detail="Not Found")
         candidate = settings.frontend_dist / full_path
         if candidate.is_file():
-            return FileResponse(str(candidate))
-        return FileResponse(str(settings.frontend_dist / "index.html"))
+            headers = {"Cache-Control": "no-cache"} if candidate.name in {"index.html", "manifest.webmanifest"} else None
+            return FileResponse(str(candidate), headers=headers)
+        return FileResponse(
+            str(settings.frontend_dist / "index.html"),
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )

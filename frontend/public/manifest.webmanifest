@@ -2,14 +2,14 @@
   "name": "国学命理智能体 · 观历参典",
   "short_name": "国学命理",
   "description": "融合四柱八字、西洋占星、紫微斗数、传统黄历与 78 张塔罗的东方典籍智能体",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#f7f6f2",
   "theme_color": "#144944",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/assets/tianwen-brand.svg",
+      "src": "./assets/tianwen-brand.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
