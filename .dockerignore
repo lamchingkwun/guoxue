@@ -1,0 +1,26 @@
+# Only send build inputs. Keep runtime state and local settings out of the context.
+**
+!requirements-web.txt
+!LICENSE-Know-your-fate
+!backend/**/*.py
+!backend/tools/data/cities.json
+!backend/tools/vendor/LICENSE-*
+!backend/tools/vendor/NOTICE-*.md
+!knowledge_base/bazi_classics/**/*.md
+!knowledge_base/huangli_folklore/**/*.md
+!knowledge_base/astrology_tarot/**/*.md
+!scripts/build_index.py
+!frontend/index.html
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/vite.config.js
+!frontend/scripts/*.mjs
+!frontend/src/**
+!frontend/public/**
+**/.env*
+**/providers.json
+**/*.sqlite*
+**/*.db
+**/*.pkl
+**/node_modules
+**/__pycache__

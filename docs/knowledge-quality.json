@@ -1,0 +1,329 @@
+{
+  "docs": 50,
+  "chunks": 668,
+  "chunks_by_system": {
+    "bazi_classics": 144,
+    "huangli_folklore": 169,
+    "astrology_tarot": 355
+  },
+  "local_index_sha256": "bdabe527e97bed080c9bb94990a49f099863f927a8d263a19c1da993ab1c842f",
+  "documents_with_fields": {
+    "author": 9,
+    "period": 8,
+    "edition": 5,
+    "links": 24,
+    "rights_note": 12
+  },
+  "human_reviewed": 0,
+  "issues": {
+    "duplicate_ids": [],
+    "duplicate_texts_within_system": 0,
+    "empty_chunks": [],
+    "missing_table_headers": [],
+    "unindexed_docs": [],
+    "source_hash_mismatch": [],
+    "browser_chunk_mismatch": false,
+    "browser_doc_mismatch": false
+  },
+  "retrieval": {
+    "hit_at_1": 15,
+    "hit_at_3": 15,
+    "positive_count": 15,
+    "abstained": 9,
+    "negative_count": 9,
+    "cases": [
+      {
+        "system": "bazi_classics",
+        "query": "庚金生于寅月怎么调候",
+        "expected_any": [
+          "BZ-QTBD-016"
+        ],
+        "retrieved": [
+          "BZ-QTBD-016",
+          "BZ-QTBD-010",
+          "BZ-QTBD-017"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "bazi_classics",
+        "query": "日上起时法 五鼠遁元",
+        "expected_any": [
+          "BZ-SHCH-004",
+          "BZ-SHCH-005"
+        ],
+        "retrieved": [
+          "BZ-SHCH-004",
+          "BZ-SHCH-005",
+          "BZ-SHCH-003"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "bazi_classics",
+        "query": "紫微斗数 十四主星 北斗六星",
+        "expected_any": [
+          "BZ-ZWDS-004"
+        ],
+        "retrieved": [
+          "BZ-ZWDS-004",
+          "BZ-ZWDS-001",
+          "BZ-ZWDS-006"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "bazi_classics",
+        "query": "什么是地支藏干",
+        "expected_any": [
+          "BZ-WXTB-014"
+        ],
+        "retrieved": [
+          "BZ-WXTB-014",
+          "BZ-ZQXS-011",
+          "BZ-WXTB-003"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "huangli_folklore",
+        "query": "冬季六节气 小寒大寒",
+        "expected_any": [
+          "HL-JQMS-006"
+        ],
+        "retrieved": [
+          "HL-JQMS-006",
+          "HL-JQMS-003",
+          "HL-JQMS-004"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "huangli_folklore",
+        "query": "建除十二值星",
+        "expected_any": [
+          "HL-HLTM-014",
+          "HL-HLTM-015",
+          "HL-HLTM-016"
+        ],
+        "retrieved": [
+          "HL-HLTM-014",
+          "HL-HLTM-016",
+          "HL-HLTM-015"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "huangli_folklore",
+        "query": "黄道黑道十二值神",
+        "expected_any": [
+          "HL-HLTM-017",
+          "HL-HLTM-018",
+          "HL-HLTM-019",
+          "HL-HLTM-020"
+        ],
+        "retrieved": [
+          "HL-HLTM-017",
+          "HL-HLTM-019",
+          "HL-HLTM-020"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "huangli_folklore",
+        "query": "梅花易数 体用生克",
+        "expected_any": [
+          "HL-MHYS-009"
+        ],
+        "retrieved": [
+          "HL-MHYS-009",
+          "HL-MHYS-001",
+          "HL-LSSG-002"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "huangli_folklore",
+        "query": "按年月日时起卦如何确定动爻",
+        "expected_any": [
+          "HL-MHYS-003"
+        ],
+        "retrieved": [
+          "HL-MHYS-003",
+          "HL-MHYS-005",
+          "HL-MHYS-004"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "占星四轴主表",
+        "expected_any": [
+          "AT-AXES-002"
+        ],
+        "retrieved": [
+          "AT-AXES-002",
+          "AT-AXES-001",
+          "AT-AXES-004"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "塔罗三大流派对照 RWS",
+        "expected_any": [
+          "AT-TSCH-001",
+          "AT-TSCH-004"
+        ],
+        "retrieved": [
+          "AT-TSCH-001",
+          "AT-TSCH-004",
+          "AT-TSCH-010"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "塔罗星币国王逆位",
+        "expected_any": [
+          "AT-TMPN-007"
+        ],
+        "retrieved": [
+          "AT-TMPN-007",
+          "AT-TMPN-008",
+          "AT-TELM-014"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "处女座常见的性格关键词",
+        "expected_any": [
+          "AT-ZDCS-007"
+        ],
+        "retrieved": [
+          "AT-ZDCS-007",
+          "AT-TMJR-010",
+          "AT-TMJR-006"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "节制牌逆位是什么意思",
+        "expected_any": [
+          "AT-TMJR-007"
+        ],
+        "retrieved": [
+          "AT-TMJR-007",
+          "AT-TMJR-011",
+          "AT-TMJR-013"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "占星必然尊贵总表",
+        "expected_any": [
+          "AT-DIGN-003",
+          "AT-DIGN-004",
+          "AT-DIGN-005",
+          "AT-DIGN-006"
+        ],
+        "retrieved": [
+          "AT-DIGN-006",
+          "AT-DIGN-005",
+          "AT-DIGN-004"
+        ],
+        "insufficient_evidence": false,
+        "passed": true
+      },
+      {
+        "system": "bazi_classics",
+        "query": "《穷通宝典》里的光纤熔接损耗",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      },
+      {
+        "system": "bazi_classics",
+        "query": "《三命通会》和《竹鹤飞轮辞》比较十神",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      },
+      {
+        "system": "bazi_classics",
+        "query": "柠檬挞的烤箱温度",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      },
+      {
+        "system": "huangli_folklore",
+        "query": "《竹鹤飞轮辞》记载立券吗",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      },
+      {
+        "system": "huangli_folklore",
+        "query": "如何配置仓库拣货机器人",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      },
+      {
+        "system": "huangli_folklore",
+        "query": "《塔罗三大体系与流派分歧录》",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "《平湖星云笔记》中的太阳星座",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "网格布料的经纬密度怎么测量",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      },
+      {
+        "system": "astrology_tarot",
+        "query": "《穷通宝典》",
+        "expected_any": [],
+        "retrieved": [],
+        "insufficient_evidence": true,
+        "passed": true
+      }
+    ]
+  }
+}

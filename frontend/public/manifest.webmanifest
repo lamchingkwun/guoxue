@@ -1,0 +1,22 @@
+{
+  "name": "国学命理 · SuanminAgent",
+  "short_name": "国学命理",
+  "description": "四柱排盘、节气黄历与典籍检索",
+  "lang": "zh-CN",
+  "id": "./",
+  "scope": "./",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f6f0",
+  "theme_color": "#103f39",
+  "icons": [
+    { "src": "./og-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./og-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./og-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "四柱排盘", "url": "./#natal" },
+    { "name": "节气黄历", "url": "./#almanac" },
+    { "name": "典籍检索", "url": "./#knowledge" }
+  ]
+}

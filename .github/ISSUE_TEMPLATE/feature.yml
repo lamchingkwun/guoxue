@@ -1,0 +1,18 @@
+name: 改进建议
+description: 说明想完成的任务以及怎样判断它是否更好用
+title: "[建议] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 在哪个步骤遇到了什么困难？
+      description: 请使用虚构示例，不要上传个人记录、聊天截图或配置文件。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期结果和验收方式
+      description: 如果需要联网、存储或分享资料，请说明哪些数据需要离开设备。
+    validations:
+      required: true

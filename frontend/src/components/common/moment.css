@@ -1,0 +1,56 @@
+.moment-field{position:relative;min-width:0;display:flex;align-items:center;--moment-height:44px;--moment-size:15px}
+.moment-input{display:block;width:100%;min-width:0;height:var(--moment-height);padding:0 38px 0 13px;border:1px solid var(--border-strong);border-radius:10px;background:var(--bg-surface);color:var(--ink-900);font:500 var(--moment-size)/1.3 var(--font-sans);font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .16s,border-color .16s,box-shadow .16s}
+.moment-input::placeholder{color:var(--ink-500);font-weight:400}
+.moment-input:hover{border-color:var(--jade-700)}
+.moment-input:focus-visible,.moment-input[aria-expanded=true]{outline:none;border-color:var(--jade-700);box-shadow:0 0 0 3px color-mix(in srgb,var(--jade-700) 16%,transparent)}
+.moment-glyph{position:absolute;right:12px;width:19px;color:var(--ink-700);pointer-events:none;transition:transform .24s var(--ease-spring),color .2s}
+.moment-field:hover .moment-glyph,.moment-input:focus+.moment-glyph{transform:translateY(-1px) rotate(-7deg);color:var(--jade-700)}
+.moment-sheet{inset:0;width:min(380px,calc(100vw - 24px));max-height:calc(100dvh - 28px);padding:0;margin:auto;overflow:auto;overscroll-behavior:contain;border-radius:22px;border:1px solid var(--border-hairline);box-shadow:var(--shadow-modal);color:var(--ink-900);background:var(--bg-surface);font:15px/1.45 var(--font-sans);font-variant-numeric:tabular-nums}
+.moment-sheet::backdrop{background:rgb(9 18 32 / .4)}
+.moment-body{padding:12px 20px 8px;--row:44px}
+.moment-sheet button{background:none;cursor:pointer;padding:0;color:inherit;font:inherit;min-height:44px;border:0;border-radius:9px;display:inline-flex;justify-content:center;align-items:center;transition:background-color .14s,transform .14s}
+.moment-sheet button:hover:not(:disabled){background:var(--bg-hover)}
+.moment-sheet button:active:not(:disabled){transform:scale(.94)}
+.moment-sheet button:disabled{opacity:.32;cursor:default}
+.moment-head,.moment-entry,.moment-foot,.date-nav,.date-nav div,.time-wheels,.clock-body{display:flex;align-items:center}
+.moment-head{gap:10px;margin-bottom:8px}
+.moment-head strong{font:600 19px/1.3 var(--font-serif)}
+.moment-head span{color:var(--ink-500);font-size:12px}
+.moment-head .moment-x{margin-left:auto;width:44px;margin-right:-10px;color:var(--ink-500)}
+.moment-entry{gap:10px}
+.moment-entry input{flex:1;width:0;min-width:0;padding:0 12px;height:46px;font:500 18px/1 var(--font-sans);font-variant-numeric:tabular-nums;letter-spacing:.045em;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--ink-900)}
+.moment-entry input:focus{outline:none;border-color:var(--jade-700);background:var(--bg-surface)}
+.moment-entry .apply,.moment-entry .apply:hover:not(:disabled){gap:8px;min-height:46px;padding:0 16px;color:var(--selected-ink);background:var(--selected-bg);font-weight:600}
+.moment-entry .apply:hover{filter:brightness(1.1)}
+.moment-body p{font-size:13px;color:var(--red-700);margin:8px 0}
+.date-nav{justify-content:space-between;margin:12px 0 4px}
+.date-nav button{font-weight:600;padding:0 10px}
+.date-nav .arrow-btn{font:26px Georgia;min-width:44px}
+.year-btn::after,.month-btn::after{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-4px 0 0 10px;opacity:.72}
+.date-grid,.period-grid{display:grid;text-align:center;grid-template-columns:repeat(7,minmax(0,1fr));align-items:center}
+.period-grid{grid-template-columns:repeat(4,1fr);gap:4px;padding:12px 0}
+.period-grid button{height:52px}
+.date-grid span{color:var(--ink-500);font-size:13px;line-height:26px}
+.date-grid button{border-radius:50%;width:min(100%,44px);position:relative;justify-self:center}
+.date-grid .day[aria-current=date]::after{content:'';position:absolute;bottom:4px;background:var(--seal);border-radius:50%;width:4px;height:4px}
+.moment-body button[aria-pressed=true],.moment-body button[aria-pressed=true]:hover:not(:disabled){color:var(--selected-ink);background:var(--selected-bg)}
+.moment-foot{justify-content:space-between;border-top:1px solid var(--border-hairline);padding-top:5px;margin-top:8px}
+.moment-foot button{font-size:14px;color:var(--jade-700);padding:0 9px;font-weight:600}
+.clock-body{gap:12px;justify-content:space-around;padding:14px 0 6px}
+.clock{color:var(--ink-700);width:44%}
+.time-wheels{width:50%;height:calc(5 * var(--row));position:relative;isolation:isolate}
+.time-wheels::before{content:'';position:absolute;inset-inline:0;height:var(--row);background:var(--jade-100);border-radius:10px;z-index:-1}
+.time-wheels b{color:var(--jade-700)}
+.wheel{height:100%;padding:calc(2 * var(--row)) 0;flex:1;overflow-y:auto;scrollbar-width:none;scroll-snap-type:y mandatory;overscroll-behavior:contain;mask-image:linear-gradient(transparent,#000 35%,#000 65%,transparent)}
+.wheel::-webkit-scrollbar{display:none}
+.wheel span{display:grid;place-items:center;scroll-snap-align:center;height:var(--row);font-size:18px;color:var(--ink-500);cursor:pointer;user-select:none}
+.wheel .chosen{color:var(--jade-950);font-size:22px;font-weight:600}
+.wheel:focus-visible{outline:2px solid var(--jade-700);outline-offset:-2px;border-radius:8px}
+@media(max-width:480px){
+  .moment-sheet{width:100%;max-width:none;margin:auto 0 0;border-radius:24px 24px 0 0}
+  .moment-body{padding:10px clamp(12px,5vw,26px) max(10px,env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=minimal]) .moment-sheet[open]{animation:moment-up .17s cubic-bezier(.2,.8,.2,1)}
+  @keyframes moment-up{from{transform:scale(.98);opacity:.74}}
+}

@@ -1,0 +1,25 @@
+name: 资料勘误
+description: 报告典籍、引文、校勘或出处问题
+title: "[资料] "
+body:
+  - type: input
+    id: location
+    attributes:
+      label: 条目编号、书名和章节
+      placeholder: "例如 HL-JQMS-003，春季六节气"
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: 具体差异和建议修改
+      description: 请区分原文、整理文字、解释和流派差异。不要附上整本书或个人资料。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 校对依据和授权范围
+      description: 提供可公开查验的版本、章节页码或链接。只写明已知的授权情况，未核实的部分请标记待核实。
+    validations:
+      required: true

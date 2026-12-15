@@ -1,0 +1,531 @@
+@font-face {
+  font-family: FieldSong;
+  src: url('../art/xiao.woff2') format('woff2');
+  font-display: swap;
+  font-weight: 400 700;
+}
+@font-face {
+  font-family: FieldBrush;
+  src: url('../art/ma.woff2') format('woff2');
+  font-display: swap;
+  font-weight: 400 700;
+}
+:root { --font-dial: FieldSong, var(--font-serif); --font-brush: FieldBrush, var(--font-serif); }
+:root {
+  color-scheme: light;
+  --bg-canvas:#f6f5f0;
+  --bg-sidebar:#efefea;
+  --bg-surface:#fffefa;
+  --bg-subtle:#f2f1eb;
+  --bg-hover:#e8eeeb;
+  --topbar-bg:#faf9f5;
+  --selected-bg:#163e40; --selected-ink:#fff9e9;
+  --seal:#ad3b29;
+  --painting:url('../art/river.webp');
+  --ridges:url('../art/ridges.webp');
+
+  /* Traditional Mineral Pigment Wu Xing Tokens (Light) */
+  --wx-wood-fg: #1f7a5a;
+  --wx-wood-bg: #e8f5ef;
+  --wx-wood-border: #bfe0d2;
+  --wx-fire-fg: #ad3827;
+  --wx-fire-bg: #fdede8;
+  --wx-fire-border: #f2c4b9;
+  --wx-earth-fg: #88591d;
+  --wx-earth-bg: #faf2e1;
+  --wx-earth-border: #e8d4a7;
+  --wx-metal-fg: #786b59;
+  --wx-metal-bg: #f2efe9;
+  --wx-metal-border: #d8d0c3;
+  --wx-water-fg: #24628f;
+  --wx-water-bg: #e7f2fa;
+  --wx-water-border: #bad6eb;
+
+  --border-hairline:#ddded6;
+  --border-strong:#babfb6;
+  --jade-950:#153638; --jade-900:#184a49; --jade-700:#205e5a; --jade-600:#296b64;
+  --jade-100:#dceae5; --jade-50:#edf4ef;
+  --ink-900:#172f31; --ink-700:#354e4e; --ink-500:#586a68; --ink-400:#62716f;
+  --amber-700:#84511e;
+  --amber-100: #faf2e3;
+  --red-700: #ad3933;
+  --red-100: #fceeed;
+
+  /* System atmosphere tints (subtle consumer warmth) */
+  --tint-bazi-bg: linear-gradient(145deg, #fdf7ee 0%, #fbf3e6 100%);
+  --tint-bazi-border: #eedcc3;
+  --tint-astro-bg: linear-gradient(145deg, #f0f6fb 0%, #e9f2f9 100%);
+  --tint-astro-border: #cde0ee;
+  --tint-almanac-bg: linear-gradient(145deg, #eff7f5 0%, #e7f3f0 100%);
+  --tint-almanac-border: #c5dfd9;
+  --tint-synastry-bg: linear-gradient(145deg, #faf3f2 0%, #f5edf2 100%);
+  --tint-synastry-border: #e5d2d7;
+
+  /* Motion curves */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Compatibility tokens */
+  --bg:var(--bg-canvas); --surface:var(--bg-surface); --surface-2:var(--bg-subtle);
+  --text:var(--ink-900); --muted:var(--ink-500); --accent:var(--jade-700); --accent-soft:var(--jade-100);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-float: 0 6px 24px rgba(18, 42, 38, 0.06);
+  --shadow-modal: 0 18px 48px rgba(18, 42, 38, 0.14);
+
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-serif: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+}
+
+/* ==========================================================================
+   玄夜墨玉 · Neo-Chinese Ink-Night Dark Mode
+   ========================================================================== */
+html[data-theme="dark"] {
+  color-scheme:dark;
+  --bg-canvas:#0c1321;
+  --bg-sidebar:#0c1423;
+  --bg-surface:#151f30;
+  --bg-subtle:#111b2b;
+  --bg-hover:#222f45;
+  --topbar-bg:#0f1828;
+  --selected-bg:#eed1a1; --selected-ink:#192333;
+  --seal:#ffa487;
+  --painting:url('../art/river-night.webp');
+  --ridges:url('../art/ridges-night.webp');
+
+  /* Luminous Mineral Pigment Wu Xing Tokens (Dark) */
+  --wx-wood-fg: #6cd4a8;
+  --wx-wood-bg: #152d25;
+  --wx-wood-border: #255243;
+  --wx-fire-fg: #f08e7c;
+  --wx-fire-bg: #321d1a;
+  --wx-fire-border: #5a322c;
+  --wx-earth-fg: #e6ba6b;
+  --wx-earth-bg: #2e2516;
+  --wx-earth-border: #524227;
+  --wx-metal-fg: #cfc5b4;
+  --wx-metal-bg: #262420;
+  --wx-metal-border: #444038;
+  --wx-water-fg: #77bae8;
+  --wx-water-bg: #162634;
+  --wx-water-border: #28465e;
+
+  --border-hairline:#29354a; --border-strong:#43536c;
+  --jade-950:#f6e4c6; --jade-900:#9fbcdf; --jade-700:#afc9ed; --jade-600:#c3d5ef;
+  --jade-100:#283852; --jade-50:#1c2a41;
+  --ink-900:#f2f2f4; --ink-700:#d0d8e5; --ink-500:#a3b1c6; --ink-400:#99a9c0;
+  --amber-700:#ecc68a;
+  --amber-100: #2d2416;
+  --red-700: #eb817a;
+  --red-100: #341d1c;
+
+  --tint-bazi-bg: linear-gradient(145deg, #211d17 0%, #1c1914 100%);
+  --tint-bazi-border: #3a3225;
+  --tint-astro-bg: linear-gradient(145deg, #161f26 0%, #131b22 100%);
+  --tint-astro-border: #273a47;
+  --tint-almanac-bg: linear-gradient(145deg, #142220 0%, #111d1b 100%);
+  --tint-almanac-border: #24403b;
+  --tint-synastry-bg: linear-gradient(145deg, #221a1e 0%, #1d171c 100%);
+  --tint-synastry-border: #3b2c35;
+
+  --shadow-float:0 10px 30px -16px #03061275;
+  --shadow-modal: 0 20px 56px rgba(0, 0, 0, 0.56);
+}
+
+/* Harmonize literal light gradients across studios in Dark Mode */
+html[data-theme="dark"] .mag-hero,
+html[data-theme="dark"] .prof-card.primary,
+html[data-theme="dark"] .zw-center,
+html[data-theme="dark"] .rc-card.natal {
+  background: var(--bg-surface) !important;
+  border-color: var(--border-hairline) !important;
+}
+
+html[data-theme="dark"] .rc-card.almanac {
+  background: linear-gradient(145deg, #211d16 0%, #1a1712 100%) !important;
+  border-color: #3a3122 !important;
+}
+
+html[data-theme="dark"] .rc-card.tarot {
+  background: linear-gradient(145deg, #1d1924 0%, #17141d 100%) !important;
+  border-color: #332c40 !important;
+}
+
+html[data-theme="dark"] .tri-card,
+html[data-theme="dark"] .yj-chip,
+html[data-theme="dark"] .rc-tcard,
+html[data-theme="dark"] .oc-theme,
+html[data-theme="dark"] .ch-lead {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-color: var(--border-hairline) !important;
+}
+
+html[data-theme="dark"] .solar-term-banner.season-spring,
+html[data-theme="dark"] .solar-term-banner.season-summer,
+html[data-theme="dark"] .solar-term-banner.season-autumn,
+html[data-theme="dark"] .solar-term-banner.season-winter {
+  background: linear-gradient(110deg, #162422 0%, #171f1e 100%) !important;
+  border-color: #283d39 !important;
+}
+
+html[data-theme="dark"] .hm-tile.high {
+  background: #152b27 !important;
+  border-color: #28524a !important;
+}
+
+html[data-theme="dark"] .hm-tile.mid {
+  background: #1a211f !important;
+  border-color: #2b3633 !important;
+}
+
+html[data-theme="dark"] .hm-tile.low {
+  background: #272017 !important;
+  border-color: #463826 !important;
+}
+
+html[data-theme="dark"] .yj-badge.yi {
+  background: #163329 !important;
+  color: #6cd4a8 !important;
+}
+
+html[data-theme="dark"] .yj-badge.ji {
+  background: #361d1c !important;
+  color: #eb817a !important;
+}
+
+html[data-theme="dark"] .astro-wheel circle[fill="#ffffff"] {
+  fill: #151d1b;
+}
+
+html[data-theme="dark"] .astro-wheel circle[fill="#f7f6f2"] {
+  fill: #1e2826;
+}
+
+html[data-theme="dark"] .astro-wheel circle[stroke="#e6e3da"],
+html[data-theme="dark"] .astro-wheel circle[stroke="#ece9e0"],
+html[data-theme="dark"] .astro-wheel circle[stroke="#dedad0"],
+html[data-theme="dark"] .astro-wheel line[stroke="#e2dfd4"] {
+  stroke: #2c3b38;
+}
+
+
+
+html[data-theme="dark"] .sh-lu { background: #163529; color: #7cd4ae; }
+html[data-theme="dark"] .sh-quan { background: #332714; color: #e6ba6b; }
+html[data-theme="dark"] .sh-ke { background: #172a3a; color: #7eb8e8; }
+html[data-theme="dark"] .sh-ji { background: #381d1c; color: #ee8982; }
+
+html[data-theme="dark"] .dsk-circle,
+html[data-theme="dark"] .dsk-bar,
+html[data-theme="dark"] .dsk-box,
+html[data-theme="dark"] .sk-bar,
+html[data-theme="dark"] .sk-card {
+  background: linear-gradient(90deg, #1c2624 25%, #253330 50%, #1c2624 75%) !important;
+  background-size: 200% 100% !important;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  background: transparent;
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+  transition: color 0.2s ease;
+}
+
+::selection {
+  background: rgba(59, 176, 164, 0.24);
+  color: var(--jade-950);
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  caret-color: var(--jade-700);
+}
+
+@media (max-width: 768px) {
+  input[type="text"],
+  input[type="password"],
+  input[type="number"],
+  input[type="date"],
+  input[type="search"],
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--jade-700);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-400);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes pulse-jade {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes shimmer-slide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes blink-caret {
+  0%, 48% {
+    opacity: 1;
+  }
+  52%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.view-fade-enter-active,
+.view-fade-leave-active {
+  transition: opacity 0.12s var(--ease-spring), transform 0.14s var(--ease-spring);
+}
+
+.view-fade-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.view-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+@media print {
+  html,
+  body,
+  #app {
+    height: auto !important;
+    background: #ffffff !important;
+    color: #1c221f !important;
+  }
+}
+
+/* Neo-Chinese Driver.js Interactive Tour Theme */
+.driver-popover.suanmin-driver-popover {
+  background: var(--bg-surface);
+  color: var(--ink-900);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-modal);
+  padding: 18px 20px;
+  max-width: 340px;
+  font-family: var(--font-sans);
+}
+
+.driver-popover.suanmin-driver-popover .driver-popover-title {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--jade-950);
+  margin-bottom: 6px;
+}
+
+.driver-popover.suanmin-driver-popover .driver-popover-description {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-700);
+}
+
+.driver-popover.suanmin-driver-popover .driver-popover-progress-text {
+  font-size: 11.5px;
+  color: var(--ink-400);
+}
+
+.driver-popover.suanmin-driver-popover .driver-popover-next-btn {
+  background: var(--jade-900);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-shadow: none;
+}
+
+.driver-popover.suanmin-driver-popover .driver-popover-prev-btn {
+  background: var(--bg-canvas);
+  color: var(--ink-700);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  text-shadow: none;
+}
+
+.driver-popover.suanmin-driver-popover .driver-popover-close-btn {
+  color: var(--ink-400);
+}
+
+/* Subtle Eastern Gilt Shimmer (used sparingly on revealed titles/badges) */
+@keyframes gilt-sweep {
+  0% { background-position: 200% center; }
+  100% { background-position: -200% center; }
+}
+
+.vfx-gilt-pill {
+  background: linear-gradient(110deg, #b78d39 10%, #e7cb88 45%, #b78d39 80%);
+  background-size: 220% auto;
+  animation: gilt-sweep 5.5s linear infinite;
+  color: #19150d;
+  font-weight: 700;
+}
+
+html[data-motion="minimal"] .vfx-gilt-pill {
+  animation: none;
+}
+
+.btn-solid,
+.btn-primary,
+.btn-draw-primary {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.16s var(--ease-spring), box-shadow 0.2s ease, background 0.16s ease;
+}
+
+.btn-solid::after,
+.btn-primary::after,
+.btn-draw-primary::after {
+  content: '';
+  position: absolute;
+  inset:0;
+  pointer-events:none;
+  background:linear-gradient(105deg,transparent 26%,#fff4dc36 50%,transparent 74%);
+  transform:translateX(-125%);
+}
+:is(.btn-solid,.btn-primary,.btn-draw-primary):hover:not(:disabled)::after {
+  transform:translateX(125%);transition:transform .48s ease-out;
+}
+
+.btn-solid:hover:not(:disabled),
+.btn-primary:hover:not(:disabled),
+.btn-draw-primary:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 8px 22px rgba(20, 73, 68, 0.26), 0 0 14px rgba(207, 169, 98, 0.22);
+}
+
+.btn-solid:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-draw-primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+html[data-motion="minimal"] .btn-solid::after,
+html[data-motion="minimal"] .btn-primary::after,
+html[data-motion="minimal"] .btn-draw-primary::after {
+  display: none;
+}
+
+/* Luminous Modal & Drawer surfaces stay solid enough for readability */
+.modal-box,
+.editor-modal,
+.guide-modal,
+.share-dialog,
+.drawer-panel,
+.cp-dropdown {
+  background: var(--bg-surface);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+html { background: var(--bg); accent-color:var(--jade-700); }
+html[data-motion="minimal"] *,html[data-motion="minimal"] *::before,html[data-motion="minimal"] *::after { animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--jade-700); outline-offset: 3px; }
+@media (max-width: 768px) {
+  .app-shell button:not(.inline-cite-btn):not(.wx-ch), dialog button { min-height: 44px; }
+  .app-shell input:not([type=checkbox]):not([type=radio]), .app-shell select, .app-shell textarea { font-size:16px; }
+  .app-shell .modal-scrim { padding: 12px; overflow-y:auto; }
+  .app-shell .modal-box { max-height: calc(100dvh - 32px); overflow-y:auto; }
+  .app-shell .chat-stage { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+}
+@media(prefers-reduced-motion:no-preference){
+  html.theme-reveal::view-transition-old(root),html.theme-reveal::view-transition-new(root){animation:none;mix-blend-mode:normal}
+  html.theme-reveal::view-transition-new(root){animation:change-sky .39s cubic-bezier(.3,.65,.2,1) both}
+  @keyframes change-sky {
+    from{clip-path:circle(12px at var(--reveal-x) var(--reveal-y))}
+    to{clip-path:circle(145vmax at var(--reveal-x) var(--reveal-y))}
+  }
+}

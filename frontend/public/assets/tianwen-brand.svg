@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 命数天问 brand mark: 天(ring) · 星象(constellation) · 卦象(trigram).
+     currentColor-based so an inline embed themes via CSS `color`; a default accent
+     is set on the root because an SVG loaded through <img> cannot inherit page CSS. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"
+     role="img" aria-label="命数天问" fill="none" style="color:#8ab4f8">
+  <!-- 天 · the heaven ring -->
+  <circle cx="16" cy="14.5" r="11" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.45"/>
+  <!-- 星象 · a constellation traced across it -->
+  <path d="M9.5 11 L15 7.5 L21 11.5 L18 17.5 L11.5 16.5 Z"
+        stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-opacity="0.85"/>
+  <g fill="currentColor">
+    <circle cx="9.5" cy="11" r="1.4"/><circle cx="15" cy="7.5" r="1.4"/>
+    <circle cx="21" cy="11.5" r="1.4"/><circle cx="18" cy="17.5" r="1.4"/>
+    <circle cx="11.5" cy="16.5" r="1.4"/>
+  </g>
+  <!-- 卦象 · one solid line over one broken line -->
+  <g stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+    <line x1="10" y1="24" x2="22" y2="24"/>
+    <line x1="10" y1="27.5" x2="14.5" y2="27.5"/>
+    <line x1="17.5" y1="27.5" x2="22" y2="27.5"/>
+  </g>
+</svg>

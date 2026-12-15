@@ -1,0 +1,35 @@
+name: 故障报告
+description: 用虚构数据复现安装、界面、计算或接口问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "这里的内容将公开。安全或隐私事件请遵循 SECURITY.md，不要在此报告详情。"
+  - type: input
+    id: environment
+    attributes:
+      label: 版本和使用环境
+      placeholder: "提交或版本号，Windows / Python 3.12，或手机系统和浏览器版本"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最短复现步骤
+      description: 使用示例输入或虚构日期。请勿提交真实生辰、密钥、完整日志、个人路径或聊天截图。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期结果和实际结果
+      description: 如涉及排盘差异，请说明日历类型、时间约定和校对依据。
+    validations:
+      required: true
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: 发布前检查
+      options:
+        - label: 我已移除个人资料、访问凭据和其他非公开内容。
+          required: true

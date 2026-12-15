@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "suanmin"
+version = "0.1.0.dev0"
+description = "Offline Chinese calendar tools and citation lookup for SuanminAgent"
+requires-python = ">=3.10"
+dependencies = []
+license-files = [
+  "LICENSE-Know-your-fate",
+  "backend/tools/vendor/LICENSE-lunar-python",
+  "backend/tools/vendor/NOTICE-lunar-python.md",
+  "docs/licenses.md",
+]
+
+[project.scripts]
+suanmin = "suanmin.cli:main"
+
+[project.optional-dependencies]
+api = ["fastapi>=0.115,<1", "pydantic>=2.9,<3", "uvicorn>=0.32,<1"]
+mcp = ["mcp>=1.16,<2", "pydantic>=2.9,<3"]
+test = ["pytest>=8,<10", "httpx>=0.27,<1"]
+
+# Both distributions use the same allowlist. Never bundle the full server,
+# a local database, a provider configuration or a user-supplied library.
+[tool.hatch.build]
+include = [
+  "/suanmin/*.py",
+  "/backend/tools/__init__.py",
+  "/backend/tools/bazi_tool.py",
+  "/backend/tools/ziwei_tool.py",
+  "/backend/tools/data/cities.json",
+  "/backend/tools/legacy_zhanshi/_lunar_common.py",
+  "/backend/tools/legacy_zhanshi/almanac.py",
+  "/backend/tools/vendor/lunar_python/**/*.py",
+  "/frontend/public/kb-index.json",
+]
+
+[tool.hatch.build.targets.wheel.sources]
+"backend/tools" = "suanmin/_tools"
+"frontend/public" = "suanmin/data"
