@@ -21,6 +21,7 @@ def build_generation_messages(
     run_mode: RunMode,
     crisis_notice: str | None = None,
     reading_style: str = "plain",
+    everyday_advice: bool = False,
 ) -> list[dict[str, str]]:
     """Build structured messages for OpenAI-compatible LLM generation."""
     if run_mode == RunMode.PURE_LLM:
@@ -41,6 +42,20 @@ def build_generation_messages(
         msgs.extend(history[-6:])
         msgs.append({"role": "user", "content": user_text})
         return msgs
+
+    if everyday_advice:
+        return [
+            {
+                "role": "system",
+                "content": (
+                    "你是天枢阁的日常穿搭建议助手。本轮询问的是普通穿搭建议，不是命理或典籍问题。"
+                    "用常见色彩搭配经验，直接给出简明、可实践的建议，不需要引用典籍。"
+                    "不要声称知道用户的肤色、发色或穿衣场合，也不要用命盘、五行作推断。"
+                    "缺少个人信息时，先说明只能给通用建议，给一两个可尝试的选择，再只问一个能缩小建议范围的问题。"
+                ),
+            },
+            {"role": "user", "content": user_text},
+        ]
 
     # Full Agent & No-Calc-Tools structured grounded prompt
     cit_block = "\n".join(

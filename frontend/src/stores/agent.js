@@ -22,7 +22,7 @@ import {
   loadDirectLlmConfig,
   saveDirectLlmConfig,
   isDirectLlmReady,
-  runDirectBrowserChat, routeKbSystem, sensitiveTopic,
+  runDirectBrowserChat, routeKbSystem, sensitiveTopic, isEverydayStyleQuestion, offlineStyleAdvice,
 } from '../engine/directLlmClient.js';
 
 const STORAGE_KEY_CHATS = workspaceKey('suanmin_chats_v1');
@@ -1163,6 +1163,11 @@ export const useAgentStore = defineStore('agent', () => {
         msg.steps = [];
         chat.steps = createInitialSteps();
         if (safety) { msg.text = safety; msg.blocked = true; return; }
+        if (isEverydayStyleQuestion(cleaned)) {
+          msg.text = offlineStyleAdvice();
+          msg.insufficientEvidence = false;
+          return;
+        }
         const res = await searchLocalKb({ system: routeKbSystem(cleaned), query: cleaned, top_k: 3 });
         if (controller.signal.aborted) return;
         const pillars = chat.sessionSummary?.bazi_summary?.pillars;

@@ -514,6 +514,16 @@ _HUANGLI_ACTION_TERMS = (
     r"黄历|老黄历|择日|看日子|吉日|黄道吉日|宜忌|冲煞|冲.*生肖|犯冲|吉时|适不适合|适合.*吗|"
     r"讲究|测吉凶|占吉凶|搬家|签约|签合同|租房|开业|结婚|领证|入职|出行|出门|动土|入宅"
 )
+_EVERYDAY_STYLE_RE = re.compile(
+    r"(?:我|自己)?(?:适合|应该|要不要)?穿什么颜色(?:的)?(?:衣服|衣裳)?|"
+    r"什么颜色(?:的)?(?:衣服|衣裳)(?:适合|好看|显白|显气色)|"
+    r"(?:穿搭|穿衣搭配|衣服搭配)(?:建议|推荐|怎么搭配|怎么穿)",
+    re.IGNORECASE,
+)
+_EXPLICIT_TRADITIONAL_ADVICE_RE = re.compile(
+    r"八字|四柱|命盘|命盤|命理|五行|喜用神|用神|占星|星盘|星盤|星座|"
+    r"塔罗|塔羅|黄历|黃曆|民俗|命局"
+)
 
 
 def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
@@ -703,7 +713,17 @@ def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
         and not has_personal_cue
     )
 
-    if (is_theory_qa or no_personal_calc_signal) and not req.write_intents and not detect_unsupported_system(raw):
+    everyday_style = bool(_EVERYDAY_STYLE_RE.search(raw)) and not (
+        _EXPLICIT_TRADITIONAL_ADVICE_RE.search(raw)
+        or wants_bazi or wants_dayun or wants_astro or wants_transit
+        or wants_almanac_action or wants_huangli_theory or wants_tarot or wants_meihua
+        or reuse_signal or birth_date_dict or target_date_dict or req.target_date
+        or req.write_intents or has_personal_cue
+    )
+
+    if everyday_style:
+        intents.append(TaskIntent.EVERYDAY_ADVICE)
+    elif (is_theory_qa or no_personal_calc_signal) and not req.write_intents and not detect_unsupported_system(raw):
         intents.append(TaskIntent.KNOWLEDGE_QA)
         if wants_astro or wants_transit or wants_tarot:
             systems.append(KnowledgeSystem.ASTROLOGY_TAROT)
@@ -787,7 +807,9 @@ def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
             intents.append(TaskIntent.ASTRO_NATAL)
             systems.append(KnowledgeSystem.ASTROLOGY_TAROT)
     req.intents = intents or [TaskIntent.KNOWLEDGE_QA]
-    req.systems = list(dict.fromkeys(systems)) or [KnowledgeSystem.BAZI_CLASSICS]
+    req.systems = list(dict.fromkeys(systems))
+    if not req.systems and TaskIntent.EVERYDAY_ADVICE not in req.intents:
+        req.systems = [KnowledgeSystem.BAZI_CLASSICS]
     req.knowledge_query = raw
 
     effective = merge_profile(session.profile, req.profile_patch, req.clear_birth_time)

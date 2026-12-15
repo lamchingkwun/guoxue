@@ -47,6 +47,21 @@ test('partial answer, retry, cancellation and no-key persistence', async ({page}
   expect(errors).toEqual([]);
 });
 
+test('device-only chat answers everyday outfit advice without a classical source', async ({page}) => {
+  const requests=[];
+  page.on('request', req=>{if(req.url().includes('/api/')) requests.push(req.url());});
+  await page.addInitScript(()=>localStorage.setItem('suanmin_device_only','1'));
+  await page.goto('/#chat');
+  const input=page.locator('textarea').last();
+  await input.fill('我适合穿什么颜色的衣服');
+  await input.press('Enter');
+  const reply=page.locator('.answer-prose').last();
+  await expect(reply).toContainText('藏青');
+  await expect(reply).toContainText('肤色');
+  await expect(reply).not.toContainText('资料不足');
+  expect(requests).toEqual([]);
+});
+
 test('a second device imports encrypted data without an automatic sync',async ({browser})=>{
   const a=await browser.newPage(), b=await browser.newPage();
   const events=[];

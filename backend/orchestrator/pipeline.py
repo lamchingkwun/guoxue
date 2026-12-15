@@ -69,6 +69,7 @@ from backend.tools.tarot_tool import draw_tarot
 EventCallback = Callable[[dict[str, Any]], Awaitable[None]]
 
 INTENT_LABELS_ZH: dict[str, str] = {
+    "everyday_advice": "日常穿搭建议",
     "bazi_natal": "八字排盘",
     "bazi_fortune": "大运流年",
     "astro_natal": "占星本命盘",
@@ -645,7 +646,9 @@ class SixStepOrchestrator:
         citations: list[CitationChunk] = []
         insufficient_evidence = False
 
-        if run_mode == RunMode.NO_ONTOLOGY_RAG:
+        if TaskIntent.EVERYDAY_ADVICE in req.intents:
+            await update_step(3, "skipped", "日常穿搭建议无需典籍检索")
+        elif run_mode == RunMode.NO_ONTOLOGY_RAG:
             await update_step(3, "skipped", "消融模式：已关闭领域规则与混合检索")
         else:
             await update_step(3, "running", "按所属体系混合检索典籍出处…")
@@ -732,12 +735,14 @@ class SixStepOrchestrator:
             run_mode=run_mode,
             crisis_notice=guard.crisis_notice,
             reading_style=reading_style,
+            everyday_advice=TaskIntent.EVERYDAY_ADVICE in req.intents,
         )
 
         # Keep unverified drafts out of the event stream, including failed corrections.
         generation = dict(user_text=user_text, facts=facts, citations=citations, warnings=warnings,
                           insufficient_evidence=insufficient_evidence, run_mode=run_mode,
-                          crisis_notice=guard.crisis_notice)
+                          crisis_notice=guard.crisis_notice,
+                          everyday_advice=TaskIntent.EVERYDAY_ADVICE in req.intents)
         if insufficient_evidence:
             draft, u1 = self.llm.synthesize_offline(**generation)
         else:
@@ -1187,6 +1192,7 @@ class SixStepOrchestrator:
         insufficient_evidence: bool,
         run_mode: RunMode,
         crisis_notice: str | None = None,
+        everyday_advice: bool = False,
     ) -> tuple[str, TokenUsage]:
         try:
             return await self.llm.chat(messages=messages, provider=provider)
@@ -1199,6 +1205,7 @@ class SixStepOrchestrator:
                 insufficient_evidence=insufficient_evidence,
                 run_mode=run_mode,
                 crisis_notice=crisis_notice,
+                everyday_advice=everyday_advice,
             )
             return text, u
 

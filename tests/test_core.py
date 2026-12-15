@@ -14,10 +14,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.config import get_settings, load_codex_llm_config
+from backend import main as main_module
 from backend.main import app
 from backend.ontology.guardrails import evaluate_guardrails
 from backend.ontology.rules import parse_user_request
-from backend.ontology.schemas import KnowledgeSystem, MockWriteType, RunMode, SessionState
+from backend.ontology.schemas import KnowledgeSystem, MockWriteType, RunMode, SessionState, TokenUsage
 from backend.orchestrator.verifier import verify_draft_reply
 from backend.rag.retriever import HybridKnowledgeBase
 from backend.storage.mock_db import MockTestDB
@@ -305,6 +306,52 @@ def test_sse_stream_and_everyday_queries_routing():
         assert "turn_complete" in etypes
         tc = next(e for e in events if e["type"] == "turn_complete")
         assert tc["response"]["session_summary"]["bazi_summary"]["pillars"]["day"] == "己未"
+
+
+def test_everyday_clothing_advice_does_not_require_classical_citations():
+    client = TestClient(app)
+    response = client.post(
+        "/api/chat/turn",
+        json={"session_id": "everyday-style", "message": "我适合穿什么颜色的衣服"},
+        headers={"X-Client-Id": "everyday-style"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["insufficient_evidence"] is False
+    assert data["citations"] == []
+    assert "资料不足" not in data["reply"]
+    assert any(term in data["reply"] for term in ("穿搭", "肤色", "衣服", "颜色"))
+
+
+def test_everyday_clothing_advice_uses_model_but_unknown_classics_still_abstain(monkeypatch):
+    calls = []
+
+    async def fake_chat(*, messages, provider=None, max_tokens=None, on_delta=None):
+        calls.append(messages)
+        return "没有肤色或场合信息时，先试藏青、米白等易搭配的颜色，再看自然光下是否衬气色。", TokenUsage(model="test-style")
+
+    monkeypatch.setattr(main_module.llm_client, "chat", fake_chat)
+    client = TestClient(app)
+    style = client.post("/api/chat/turn", json={
+        "session_id": "style-online", "message": "我适合穿什么颜色的衣服",
+    })
+    assert style.status_code == 200
+    data = style.json()
+    assert len(calls) == 1
+    assert data["usage"]["model"] == "test-style"
+    assert data["insufficient_evidence"] is False
+    assert data["citations"] == []
+    assert any(step["status"] == "skipped" and "无需典籍检索" in step["summary"] for step in data["steps"])
+    assert "肤色" in calls[0][0]["content"]
+    assert "资料不足" not in data["reply"]
+
+    classical = client.post("/api/chat/turn", json={
+        "session_id": "classical-abstain", "message": "《穷通宝典》里的光纤熔接损耗怎么算",
+    })
+    assert classical.status_code == 200
+    assert classical.json()["insufficient_evidence"] is True
+    assert classical.json()["citations"] == []
+    assert len(calls) == 1
 
 
 def test_direct_studio_endpoints_and_write_gate():

@@ -359,6 +359,7 @@ class LLMClient:
         insufficient_evidence: bool,
         run_mode: RunMode,
         crisis_notice: str | None = None,
+        everyday_advice: bool = False,
     ) -> tuple[str, TokenUsage]:
         """Deterministic grounded response builder used when LLM_API_KEY is unset."""
         parts: list[str] = []
@@ -374,6 +375,14 @@ class LLMClient:
             )
             text = "\n\n".join(parts)
             return text, TokenUsage(model="offline-baseline", llm_calls=0, total_tokens=0)
+
+        if everyday_advice:
+            text = (
+                "我还不了解你的肤色、发色和穿衣场合，暂时不能准确判断哪种颜色最衬你。"
+                "可以先把藏青、米白、墨绿等颜色放到脸旁，在自然光下比较哪种显精神、不显灰。"
+                "告诉我穿衣场合和偏好的风格，我可以继续帮你缩小选择。"
+            )
+            return text, TokenUsage(model="offline-style-advice", llm_calls=0, total_tokens=0)
 
         if run_mode == RunMode.NO_CALC_TOOLS:
             parts.append("【说明】当前处于「去掉规则计算工具」消融配置，无法调用离线排盘与黄历计算引擎，仅展示典籍检索结果：")

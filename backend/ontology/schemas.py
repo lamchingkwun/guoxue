@@ -37,6 +37,7 @@ class RunMode(str, Enum):
 
 
 class TaskIntent(str, Enum):
+    EVERYDAY_ADVICE = "everyday_advice"
     BAZI_NATAL = "bazi_natal"
     BAZI_FORTUNE = "bazi_fortune"
     ASTRO_NATAL = "astro_natal"
