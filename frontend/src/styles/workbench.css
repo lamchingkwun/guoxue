@@ -14,7 +14,7 @@ html[data-theme=dark] .app-shell > aside.sidebar {
 }
 .app-shell .sidebar .brand-mark {color:#ffdfa0;background:none;width:32px;height:32px}
 .app-shell .sidebar .brand-mark svg {width:28px;height:28px}
-.app-shell .sidebar .brand-name {font:500 22px var(--font-dial);letter-spacing:.095em}
+.app-shell .sidebar .brand-name {font:600 22px var(--font-wordmark);letter-spacing:.075em}
 .app-shell .sidebar .new-chat-btn {background:#f7d49b;color:#102e31;border:0;min-height:42px;transition:background .24s,transform .2s;font-size:14px}
 .app-shell .sidebar .new-chat-btn:hover{background:#ffe6af}
 .app-shell .sidebar .new-chat-btn:active{transform:scale(.97)}

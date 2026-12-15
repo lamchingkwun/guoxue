@@ -277,6 +277,7 @@ watch(() => chat.sessions.length, closeMenu);
   height: 30px;
 }
 .brand-name {
+  font-family: var(--font-wordmark);
   font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.02em;

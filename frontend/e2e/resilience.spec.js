@@ -82,6 +82,34 @@ test('a second device imports encrypted data without an automatic sync',async ({
   await Promise.all([a.close(),b.close()]);
 });
 
+test('a reset service keeps the browser snapshot available after a new profile is saved', async ({page}) => {
+  const key = 'suanmin_vault_v1';
+  const profile = {id:'old-profile-fixture', name:'旧档案示例', birth_date:'2000-01-01', calendar:'solar', is_primary:true};
+  await page.addInitScript(({key, profile}) => {
+    localStorage.setItem('suanmin_motion_level_v1','minimal');
+    localStorage.setItem(key, JSON.stringify({
+      schema:'suanmin_v2_backup', profiles:[profile], reports:[], conversations:[], moods:[],
+    }));
+  }, {key, profile});
+  page.on('dialog', d => d.accept());
+  await page.goto('/');
+  await page.getByRole('button',{name:'先看示例',exact:true}).click();
+  await page.getByRole('button',{name:'保存到应用服务',exact:true}).click();
+  await page.getByRole('link',{name:'查看档案',exact:true}).click();
+  await expect(page.locator('.prof-card')).toHaveCount(1);
+  await expect(page.getByText('此浏览器有服务端未显示的记录。')).toBeVisible();
+  await page.getByRole('button',{name:'查看备份',exact:true}).click();
+  await page.getByRole('button',{name:'恢复浏览器快照',exact:true}).click();
+  await expect(page.locator('.data-panel [role=status]')).toContainText('已恢复');
+  await page.getByRole('button',{name:/^命盘 \(/}).click();
+  await expect(page.locator('.prof-card')).toHaveCount(2);
+  await expect(page.locator('.prof-card').filter({hasText:'示例命盘'})).toContainText('主档案');
+  const old = page.locator('.prof-card').filter({hasText:'旧档案示例'});
+  await old.getByRole('button',{name:'删除',exact:true}).click();
+  await expect(old).toHaveCount(0);
+  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)).profiles.some(p => p.id === 'old-profile-fixture'), key)).toBe(false);
+});
+
 test.describe('cached release',()=>{
   test.use({serviceWorkers:'allow'});
   test('precache and reopen the knowledge reader offline',async ({page,context})=>{

@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue';
 import { useAgentStore } from '../../stores/agent.js';
 import { counters, readMetrics, readSetting, writeSetting } from '../../utils/preferences.js';
-import { validateBackup } from '../../engine/records.js';
+import { recoveryRecords, validateBackup } from '../../engine/records.js';
 import { decryptBackup, encryptBackup, newCode, syncRequest } from '../../engine/vault.js';
 import { getApiBase, isStaticPagesWithoutBackend, workspaceKey } from '../../utils/api.js';
 
@@ -16,7 +16,6 @@ const pending = ref(false);
 const metrics = ref(readSetting('suanmin_metrics_consent') === '1');
 const counts = ref(readMetrics());
 const labels = ['访问','查看示例','排盘','保存档案','提问','查出处','生成报告','分享','异常','跨日回访'];
-const cached = store.cachedBackup();
 const showSync = !isStaticPagesWithoutBackend() && (store.deviceMode || store.health?.sync_enabled);
 watch(code, () => { revision.value = 0; }, {flush:'sync'});
 function toggleMetrics() {
@@ -30,9 +29,9 @@ async function run(action) {
   catch (err) { status.value = err.name === 'Error' ? err.message : '未完成，请检查文件、口令与服务连接。'; }
   finally { pending.value = false; }
 }
-async function download(encrypted) {
+async function download(encrypted, snapshot) {
   if (!encrypted && !confirm('明文备份包含生辰、对话、心情和报告。确认导出到当前设备？')) return;
-  const data = await store.exportAppBackup();
+  const data = snapshot || await store.exportAppBackup();
   const blob = encrypted ? await encryptBackup(data,password.value) : data;
   const url = URL.createObjectURL(new Blob([JSON.stringify(blob)],{type:'application/json'}));
   const a = document.createElement('a');
@@ -41,6 +40,15 @@ async function download(encrypted) {
   a.click();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
   return '已生成备份文件。';
+}
+function readCached() {
+  const snapshot = store.cachedBackup();
+  return ['profiles', 'reports', 'conversations', 'moods'].some(k => snapshot?.[k]?.length);
+}
+function actOnCached(action) {
+  const snapshot = store.cachedBackup();
+  if (!snapshot) throw new Error('当前浏览器没有可用快照。');
+  return action(snapshot);
 }
 async function restore(raw) {
   const data = validateBackup(raw);
@@ -52,6 +60,13 @@ async function restore(raw) {
     data.reports.length + ' 份报告和 ' + data.conversations.length + ' 个对话。相同编号的数据可能被覆盖。')) return;
   await store.importAppBackup(data);
   return '已恢复，请到对应档案或对话查看。';
+}
+async function restoreCached(raw) {
+  const data = recoveryRecords(validateBackup(raw), await store.exportAppBackup());
+  if (!['profiles', 'reports', 'conversations', 'moods'].some(key => data[key].length)) {
+    return '服务端已有这些记录，无需恢复。';
+  }
+  return restore(data);
 }
 function uploadFile(event) {
   const file = event.target.files[0];
@@ -116,7 +131,10 @@ function clearLocal() {
         <button class="btn-outline" @click="chosen.click()">导入备份</button>
         <button class="btn-outline" @click="run(()=>download(false))">导出明文 JSON</button>
         <input type="file" hidden ref="chosen" accept=".json" @change="uploadFile"/>
-        <button class="btn-outline" v-if="cached && !store.deviceMode" @click="run(()=>restore(cached))">恢复浏览器快照</button>
+        <template v-if="!store.deviceMode && readCached()">
+          <button class="btn-outline" @click="run(()=>actOnCached(restoreCached))">恢复浏览器快照</button>
+          <button class="btn-outline" @click="run(()=>actOnCached(s=>download(true,s)))">导出浏览器快照</button>
+        </template>
       </div>
       <details v-if="showSync">
         <summary>跨设备加密同步</summary>

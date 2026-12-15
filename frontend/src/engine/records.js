@@ -63,6 +63,42 @@ export function safeChats(chats) {
   }));
 }
 
+const snapshotGroups = ['profiles', 'reports', 'conversations', 'moods'];
+const snapshotKey = (group, row) => group === 'moods' ? row.target_date : row.id;
+
+export function mergeRecoverySnapshot(previous, current) {
+  const snapshot = { ...current };
+  for (const group of snapshotGroups) {
+    const key = (row) => snapshotKey(group, row);
+    const rows = new Map((previous?.[group] || []).map(record => [key(record), record]));
+    for (const record of current[group] || []) rows.set(key(record), record);
+    snapshot[group] = [...rows.values()];
+  }
+  const primary = current.profiles?.find(p => p.is_primary) || snapshot.profiles.find(p => p.is_primary);
+  snapshot.profiles = snapshot.profiles.map(p => ({...p, is_primary: p.id === primary?.id}));
+  return snapshot;
+}
+
+export function missingSnapshotRecords(snapshot, current, groups = snapshotGroups) {
+  return groups.some(group => {
+    if (!Array.isArray(current[group])) return false;
+    const keys = new Set(current[group].map(row => snapshotKey(group, row)));
+    return snapshot?.[group]?.some(row => !keys.has(snapshotKey(group, row)));
+  });
+}
+
+export function recoveryRecords(snapshot, current) {
+  const missing = { ...snapshot };
+  for (const group of snapshotGroups) {
+    const keys = new Set((current[group] || []).map(row => snapshotKey(group, row)));
+    missing[group] = (snapshot[group] || []).filter(row => !keys.has(snapshotKey(group, row)));
+  }
+  if (current.profiles?.some(p => p.is_primary)) {
+    missing.profiles = missing.profiles.map(profile => ({...profile, is_primary: false}));
+  }
+  return missing;
+}
+
 export function validateBackup(data) {
   if (data?.schema !== 'suanmin_v2_backup') throw new Error('无法识别此备份版本。');
   for (const group of ['profiles', 'reports', 'conversations']) {

@@ -192,6 +192,10 @@ onMounted(() => {
         </div>
       </div>
 
+      <div v-if="store.recoveryAvailable" class="row" role="status">
+        <p>此浏览器有服务端未显示的记录。</p>
+        <button type="button" class="btn-outline sm" @click="activeTab = 'backup'">查看备份</button>
+      </div>
       <div class="pc-tabs">
         <button type="button" :class="{ active: activeTab === 'profiles' }" @click="activeTab = 'profiles'">
           命盘 ({{ appProfiles.length }})

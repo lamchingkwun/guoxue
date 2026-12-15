@@ -13,6 +13,7 @@
 | 本次新增的山水与节气轮 | [纵幅](../frontend/src/art/river.webp)、[横幅](../frontend/src/art/ridges.webp)由程序绘制。[交互节气轮](../frontend/src/components/SolarDial.vue)由 SVG 和组件代码构成 | 未使用参考站点的收费组件或截图。项目自有部分随整体许可待定 |
 | 书写字体子集 | [Ma Shan Zheng](https://github.com/googlefonts/mashanzheng) 和 [ZCOOL XiaoWei](https://github.com/googlefonts/zcool-xiaowei/) 的字形子集，分别为 `ma.woff2`、`xiao.woff2` | 随静态构建保留 [Ma Shan Zheng OFL](../frontend/public/OFL-mashanzheng.txt) 和 [ZCOOL XiaoWei OFL](../frontend/public/OFL-zcoolxiaowei.txt) 及署名。分发前核对子集命名和修改记录 |
 | 声景、交互及演示 | [音频实现](../frontend/src/utils/vfx/soundscape.js)、[演示截图与动图](media/) | 录制使用示例资料。检查画面包含的标识、字体、资料摘录和其他外部资源 |
+| 品牌字样 | Noto Serif SC 2.02，固定为 600 字重，保留「天枢阁」「天樞閣」所需的五个字形，子集改名为 Tianshu Wordmark | [SIL Open Font License](../frontend/public/OFL-notoserifsc.txt)，字库保留原版权声明 |
 | [分享预览](../frontend/public/og-cover.png)与安装图标 | 使用[天枢阁标识](../frontend/public/assets/tianshu-mark.svg)和[夜间山水](../frontend/src/art/ridges-night.webp)。预览图文字使用 Noto Serif、Noto Serif SC 和 Noto Sans SC | 图内文字已渲染为像素，未附字体文件 |
 | 浏览器依赖 | [npm 锁文件](../frontend/package-lock.json) | 核对实际构建所用版本与每个包的许可文件。锁文件标注 lunar-javascript 为 MIT，ECharts 为 Apache-2.0，GSAP 使用单独的标准许可 |
 | 服务、测试和可选适配器 | [服务依赖](../requirements-web.txt)、[本地依赖](../requirements.txt)、[Python 打包配置](../pyproject.toml) | 按实际环境导出含传递依赖的版本与许可清单，另核对容器基础镜像 |

@@ -126,7 +126,7 @@ const assets = readdirSync(join(dist, 'assets')).filter(file =>
   /^[\w.-]+-[\w-]{8}\.(js|css|woff2?|png|webp|svg)$/.test(file)
   || ['tianshu-mark.svg'].includes(file));
 const files = [
-  ...routes, 'OFL-mashanzheng.txt', 'OFL-zcoolxiaowei.txt', 'manifest.webmanifest', 'kb-index.json', 'og-icon-192.png', 'og-icon-512.png',
+  ...routes, 'OFL-mashanzheng.txt', 'OFL-zcoolxiaowei.txt', 'OFL-notoserifsc.txt', 'manifest.webmanifest', 'kb-index.json', 'og-icon-192.png', 'og-icon-512.png',
   ...assets.map(file => 'assets/' + file),
 ];
 const hash = bytes => createHash('sha256').update(bytes).digest('base64');

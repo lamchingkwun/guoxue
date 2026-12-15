@@ -10,7 +10,15 @@
   font-display: swap;
   font-weight: 400 700;
 }
+@font-face {
+  font-family: TianshuWordmark;
+  src: url('../art/tianshu-wordmark.woff2') format('woff2');
+  font-display: swap;
+  font-weight: 600;
+  unicode-range: U+5929, U+67A2, U+6A1E, U+95A3, U+9601;
+}
 :root { --font-dial: FieldSong, var(--font-serif); --font-brush: FieldBrush, var(--font-serif); }
+:root { --font-wordmark: TianshuWordmark, var(--font-serif); }
 :root {
   color-scheme: light;
   --bg-canvas:#f6f5f0;

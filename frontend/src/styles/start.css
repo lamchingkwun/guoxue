@@ -13,7 +13,7 @@
 .mast,main,footer{width:min(1232px,90%);margin:0 auto}
 .mast,nav,.home,footer,.links,.actions{display:flex;align-items:center;gap:26px}
 .mast{justify-content:space-between;padding:21px 0;border-bottom:1px solid var(--line)}
-.home{font:600 25px var(--font-dial);letter-spacing:.06em;gap:12px}
+.home{font:600 25px var(--font-wordmark);letter-spacing:.06em;gap:12px}
 .home .mark{flex-shrink:0;transition:transform .4s var(--ease-spring)}
 .home:hover .mark{transform:translateY(-2px) rotate(-6deg)}
 a,button,select{color:inherit;background:none;text-decoration:none;cursor:pointer;border:none;font:inherit}

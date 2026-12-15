@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {encryptBackup, decryptBackup, newCode} from '../src/engine/vault.js';
-import {profileSummary, listBookmarks, localReport, safeChats, validateBackup, weeklyReport} from '../src/engine/records.js';
+import {profileSummary, listBookmarks, localReport, safeChats, validateBackup, weeklyReport,
+  mergeRecoverySnapshot, missingSnapshotRecords, recoveryRecords} from '../src/engine/records.js';
 import {loadDirectLlmConfig, saveDirectLlmConfig, clearDirectLlmConfig, runDirectBrowserChat, sensitiveTopic} from '../src/engine/directLlmClient.js';
 import {injectLocalKbIndexForTest} from '../src/engine/localKbEngine.js';
 import {calcLocalBaziQuick} from '../src/engine/localBaziEngine.js';
@@ -11,6 +12,19 @@ import {readMetrics, countEvent} from '../src/utils/preferences.js';
 
 const sample = { id:'example', name:'示例', calendar:'solar', birth_date:'2000-01-01', birth_time:'12:00' };
 const backup = {schema:'suanmin_v2_backup',profiles:[sample],reports:[],conversations:[]};
+
+test('an empty service export preserves the browser copy and recovery keeps newer server records', () => {
+  const saved = {...backup, profiles:[{...sample, is_primary:true}]};
+  const empty = {...backup, profiles:[]};
+  assert.deepEqual(mergeRecoverySnapshot(saved, empty).profiles, saved.profiles);
+  assert.equal(missingSnapshotRecords(saved, empty), true);
+  const updated = {...sample, name:'新名称', is_primary:true};
+  const current = {...backup, profiles:[updated]};
+  assert.deepEqual(mergeRecoverySnapshot(saved, current).profiles, [updated]);
+  assert.deepEqual(recoveryRecords(saved, current).profiles, []);
+  const other = {...current, profiles:[{...updated, id:'other'}]};
+  assert.deepEqual(recoveryRecords(saved, other).profiles, [{...sample, is_primary:false}]);
+});
 const makeStorage = () => {
   const values = new Map();
   return {getItem:k=>values.get(k) ?? null, setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};

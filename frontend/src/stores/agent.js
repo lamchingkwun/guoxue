@@ -1,6 +1,6 @@
 import { deviceOnly, workspaceKey, isStaticPagesWithoutBackend, getApiBase } from '../utils/api.js';
 import { localDate, randomId, readSetting, writeSetting, countEvent } from '../utils/preferences.js';
-import { profileSummary, weeklyReport, localReport, listBookmarks, safeChats, validateBackup } from '../engine/records.js';
+import { profileSummary, weeklyReport, localReport, listBookmarks, safeChats, validateBackup, mergeRecoverySnapshot, missingSnapshotRecords } from '../engine/records.js';
 import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { setSoundEnabled, playGuqinPluck } from '../utils/vfx/soundscape.js';
@@ -362,14 +362,33 @@ export const useAgentStore = defineStore('agent', () => {
   const sessionSummary = computed(() => activeChat.value?.sessionSummary || null);
 
   let snapshotVersion = 0;
+  const recoveryAvailable = ref(false);
+  function writeRecoverySnapshot(changes, removed) {
+    const previous = loadCachedVaultHydration();
+    if (removed && previous) {
+      previous[removed.group] = (previous[removed.group] || []).filter(row => row.id !== removed.id);
+    }
+    const snapshot = mergeRecoverySnapshot(previous, {
+      schema: 'suanmin_v2_backup', exported_at: new Date().toISOString(), ...changes,
+    });
+    if (!writeSetting(STORAGE_KEY_VAULT, JSON.stringify(snapshot))) storageNotice.value = noSpace;
+  }
+
+  function removeFromRecoverySnapshot(group, id) {
+    if (deviceMode) return;
+    ++snapshotVersion; // A response started before deletion must not restore the deleted row.
+    writeRecoverySnapshot({}, {group, id});
+  }
+
   async function persistVaultSnapshot() {
     if (deviceMode) return persistDevice();
     const version = ++snapshotVersion;
     try {
       const data = await apiJson('/api/app/backup/export');
-      if (version === snapshotVersion && data.schema === 'suanmin_v2_backup' &&
-          !writeSetting(STORAGE_KEY_VAULT, JSON.stringify(data))) storageNotice.value = noSpace;
-    } catch { storageNotice.value = '本机备份未更新，请在个人中心重新导出。'; }
+      if (version === snapshotVersion && data.schema === 'suanmin_v2_backup') writeRecoverySnapshot(data);
+    } catch {
+      if (version === snapshotVersion) storageNotice.value = '本机备份未更新，请在个人中心重新导出。';
+    }
   }
 
   function restoreDeviceProfile() {
@@ -437,6 +456,7 @@ export const useAgentStore = defineStore('agent', () => {
 
     // 2. Single-round-trip /api/bootstrap replaces 11 separate startup HTTP requests!
     let bootstrapped = false;
+    let serverRecords = null;
     try {
       const r = await fetch('/api/bootstrap', { signal: AbortSignal.timeout(12000) });
       if (r.ok) {
@@ -458,6 +478,7 @@ export const useAgentStore = defineStore('agent', () => {
         if (Array.isArray(data?.reports)) savedReports.value = data.reports;
         if (Array.isArray(data?.bookmarks)) bookmarks.value = data.bookmarks;
         if (Array.isArray(data?.conversations)) applyRemoteConversations(data.conversations);
+        serverRecords = data;
         bootstrapped = true;
       }
     } catch {
@@ -470,9 +491,14 @@ export const useAgentStore = defineStore('agent', () => {
       storageNotice.value = '未连接应用服务。可以重试，或切到本机模式。';
       return;
     }
-    if (_hydratedVault?.profiles?.length && !appProfiles.value.length) {
-      storageNotice.value = '服务端没有档案。可从个人中心检查并恢复浏览器备份。';
-    }
+    // Bootstrap sends the most recent 30 conversations. Use a full snapshot
+    // before treating an older conversation as missing from the service.
+    const groups = ['profiles', 'reports', 'moods'];
+    if (serverRecords.conversations?.length < 30) groups.push('conversations');
+    const cached = loadCachedVaultHydration();
+    recoveryAvailable.value = missingSnapshotRecords(cached, serverRecords, groups);
+    if (serverRecords.profiles?.length) writeRecoverySnapshot({profiles: serverRecords.profiles});
+    if (!cached || recoveryAvailable.value) void persistVaultSnapshot();
 
     if (activeChatId.value !== originalChat && activeView.value === 'chat') return;
     if (appProfiles.value.length > 0) {
@@ -559,6 +585,7 @@ export const useAgentStore = defineStore('agent', () => {
         }),
       });
       if (!saved.ok) throw new Error();
+      writeRecoverySnapshot({conversations: safeChats([chat])});
       persistVaultSnapshot();
     } catch {
       storageNotice.value = '对话尚未同步，已尝试保留本机副本。请检查服务后重试。';
@@ -589,6 +616,7 @@ export const useAgentStore = defineStore('agent', () => {
       body: JSON.stringify(payload),
     });
     appProfiles.value = data.profiles || [];
+    writeRecoverySnapshot({profiles: appProfiles.value});
     try {
       localStorage.setItem(STORAGE_KEY_ONBOARD, '1');
     } catch {
@@ -649,6 +677,7 @@ export const useAgentStore = defineStore('agent', () => {
       persistDevice({ profiles });
     }
     appProfiles.value = profiles;
+    removeFromRecoverySnapshot('profiles', profileId);
     if (selectedId.value === profileId) {
       writeSetting(STORAGE_KEY_PROFILE, null);
       selectedId.value = '';
@@ -705,6 +734,7 @@ export const useAgentStore = defineStore('agent', () => {
       body: JSON.stringify(payload),
     });
     savedReports.value = data.reports || [];
+    if (data.report?.id) writeRecoverySnapshot({reports: [data.report]});
     persistVaultSnapshot();
     countEvent('report');
     return data.report;
@@ -732,6 +762,7 @@ export const useAgentStore = defineStore('agent', () => {
       method: 'DELETE',
     });
     savedReports.value = data.reports || [];
+    removeFromRecoverySnapshot('reports', reportId);
     await persistVaultSnapshot();
   }
 
@@ -748,7 +779,7 @@ export const useAgentStore = defineStore('agent', () => {
       const profiles = merged(appProfiles.value, jsonObj.profiles);
       const primary = jsonObj.profiles.find(p => p.is_primary) || profiles.find(p => p.is_primary) || profiles[0];
       const changes = {
-        profiles: profiles.map(p => ({ ...p, is_primary: p.id === primary.id })),
+        profiles: profiles.map(p => ({ ...p, is_primary: p.id === primary?.id })),
         reports: merged(savedReports.value, jsonObj.reports),
         conversations: merged(safeChats(conversations.value), safeChats(jsonObj.conversations)),
         moods: merged(moods.value, Array.isArray(jsonObj.moods) ? jsonObj.moods : []),
@@ -774,6 +805,9 @@ export const useAgentStore = defineStore('agent', () => {
     await loadAppConversations();
     await Promise.all([refreshAppData(),refreshMoods()]);
     await persistVaultSnapshot();
+    recoveryAvailable.value = missingSnapshotRecords(loadCachedVaultHydration(), {
+      profiles: appProfiles.value, reports: savedReports.value, moods: moods.value,
+    });
     return data;
   }
 
@@ -841,6 +875,8 @@ export const useAgentStore = defineStore('agent', () => {
         body: JSON.stringify(payload),
       });
       moods.value = data.moods || moods.value;
+      writeRecoverySnapshot({moods: moods.value});
+      persistVaultSnapshot();
       return data.item || optimisticItem;
     } catch (err) {
       moods.value = prev;
@@ -855,6 +891,8 @@ export const useAgentStore = defineStore('agent', () => {
       if (deviceMode) { persistDevice(); return; }
       const data = await apiJson(`/api/moods/${encodeURIComponent(recordId)}`, { method: 'DELETE' });
       moods.value = data.moods || moods.value;
+      removeFromRecoverySnapshot('moods', recordId);
+      persistVaultSnapshot();
     } catch (err) {
       moods.value = prev;
       throw err;
@@ -1016,6 +1054,7 @@ export const useAgentStore = defineStore('agent', () => {
     if (activeChatId.value === id && busy.value) stopGeneration();
     if (!deviceMode) await apiJson('/api/app/conversations/' + encodeURIComponent(id), {method: 'DELETE'});
     conversations.value = conversations.value.filter((c) => c.id !== id);
+    removeFromRecoverySnapshot('conversations', id);
     persistVaultSnapshot();
     bookmarks.value = bookmarks.value.filter(b => b.conversation_id !== id);
     if (conversations.value.length === 0) {
@@ -1722,7 +1761,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   return {
     unlinkedChat, pendingDraft, initialized, deviceMode, storageNotice, changeStorageMode, selectedId,
-    cachedBackup: loadCachedVaultHydration, syncConversationToBackend,
+    cachedBackup: loadCachedVaultHydration, syncConversationToBackend, recoveryAvailable,
     conversations,
     activeChatId,
     activeChat,
