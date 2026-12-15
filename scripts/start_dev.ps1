@@ -1,4 +1,4 @@
-﻿# Windows PowerShell 一键启动国学命理智能体（生产单进程模式，访问 http://127.0.0.1:8788）
+﻿# Windows PowerShell 一键启动天枢阁（生产单进程模式，访问 http://127.0.0.1:8788）
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
@@ -22,5 +22,5 @@ if (-not (Test-Path "frontend\dist\index.html")) {
     Pop-Location
 }
 
-Write-Host "启动国学命理智能体服务 -> http://127.0.0.1:8788" -ForegroundColor Green
+Write-Host "启动天枢阁服务 -> http://127.0.0.1:8788" -ForegroundColor Green
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8788

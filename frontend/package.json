@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "国学命理智能体 Vue 3 前端交互入口",
+  "description": "天枢阁 Web 应用",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/build-pages.mjs && node scripts/check-entry.mjs",

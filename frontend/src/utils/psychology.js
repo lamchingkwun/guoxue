@@ -1,5 +1,5 @@
 import { localDate } from './preferences.js';
-// Behavioral & Cognitive Psychology Framing Engine for 国学命理智能体
+// Behavioral & Cognitive Psychology Framing Engine
 // Grounded in CBT Reframing, Liminal Ritual Design, Zeigarnik Progressive Reveal,
 // and Non-Punitive 28-Mansion Constellation Progression.
 

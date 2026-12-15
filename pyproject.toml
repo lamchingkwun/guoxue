@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "suanmin"
 version = "0.1.0.dev0"
-description = "Offline Chinese calendar tools and citation lookup for SuanminAgent"
+description = "Offline Chinese calendar tools and citation lookup for Tianshu Pavilion"
 requires-python = ">=3.10"
 dependencies = []
 license-files = [

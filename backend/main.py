@@ -96,7 +96,7 @@ async def lifespan(application: FastAPI):
 
 app = FastAPI(
     lifespan=lifespan,
-    title="国学命理智能体 API",
+    title="天枢阁 API",
     version="1.0.0",
     description="面向个人与活动筹备的黄历宜忌推算与典籍解读助手（六步编排 + 分库混合检索 + 模拟写入二次确认）",
 )

@@ -1,5 +1,5 @@
 {
-  "name": "Guoxue SuanminAgent",
+  "name": "天枢阁",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "features": {
     "ghcr.io/devcontainers/features/node:1": {
@@ -9,7 +9,7 @@
   "forwardPorts": [8788],
   "portsAttributes": {
     "8788": {
-      "label": "国学命理智能体 Web UI",
+      "label": "天枢阁",
       "onAutoForward": "openBrowser"
     }
   },

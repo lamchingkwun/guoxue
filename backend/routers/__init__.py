@@ -1,1 +1,1 @@
-"""Modular FastAPI APIRouter package for SuanminAgent backend."""
+"""Modular FastAPI APIRouter package for Tianshu Pavilion."""

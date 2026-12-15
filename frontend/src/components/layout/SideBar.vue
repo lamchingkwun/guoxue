@@ -1,4 +1,5 @@
 <script setup>
+const markUrl = import.meta.env.BASE_URL + 'assets/tianshu-mark.svg';
 import { ref, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useChatStore } from '../../stores/chat.js';
@@ -169,8 +170,8 @@ watch(() => chat.sessions.length, closeMenu);
 <template>
   <aside class="sidebar" @scroll="closeMenu">
     <button class="brand" @click="go('/')">
-      <img class="brand-icon" src="/assets/tianwen-brand.svg" alt="" />
-      <span class="brand-name">命数天问</span>
+      <img class="brand-icon" :src="markUrl" alt="" />
+      <span class="brand-name">天枢阁</span>
     </button>
 
     <button class="pill new-chat" @click="newChat">

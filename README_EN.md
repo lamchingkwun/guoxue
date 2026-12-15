@@ -1,6 +1,6 @@
 <div align="center">
 
-# SuanminAgent · 国学命理
+# Tianshu Pavilion · 天枢阁
 
 Explore the Four Pillars, ten-year cycles and Chinese reference texts on your own computer
 

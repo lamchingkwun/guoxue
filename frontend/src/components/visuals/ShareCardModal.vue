@@ -122,7 +122,7 @@ function drawPoster() {
   // Header brand + date
   ctx.fillStyle = isDark ? '#e8d094' : '#144944';
   ctx.font = '700 22px "Songti SC", "Noto Serif SC", Georgia, serif';
-  ctx.fillText('国学命理 · SuanminAgent', 66, 96);
+  ctx.fillText('天枢阁', 66, 96);
 
   ctx.fillStyle = isDark ? 'rgba(232, 234, 228, 0.72)' : '#636e69';
   ctx.font = '500 17px "PingFang SC", "Microsoft YaHei", sans-serif';

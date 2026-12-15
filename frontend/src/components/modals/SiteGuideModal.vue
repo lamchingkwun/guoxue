@@ -115,7 +115,7 @@ function go(target) {
       <header class="gm-head">
         <div>
           <span class="gm-kicker">使用教程 · 功能导览</span>
-          <h3 id="guide-modal-title">国学命理智能体 · 全站使用指南</h3>
+          <h3 id="guide-modal-title">天枢阁使用指南</h3>
         </div>
         <button type="button" class="gm-close" aria-label="关闭指南" @click="emit('close')">×</button>
       </header>

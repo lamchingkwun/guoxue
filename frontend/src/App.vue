@@ -288,7 +288,7 @@ const topbarTitle = computed(() => {
   if (store.deviceMode && activeView.value === 'natal') return translateUI('四柱排盘');
   if (store.deviceMode && activeView.value === 'report') return translateUI('四柱与流年笔记');
   if (activeView.value !== 'chat') {
-    return translateUI(VIEW_TITLES[activeView.value] || '国学命理智能体');
+    return translateUI(VIEW_TITLES[activeView.value] || '天枢阁');
   }
   const t = activeChat.value?.title;
   return !t || t === '新对话' ? translateUI('问答') : t;
@@ -824,7 +824,7 @@ function onDrawerLinkClick(e) {
         <div class="brand-header-row">
           <div class="brand" role="link" tabindex="0" aria-label="返回首页" @click="goHome" @keydown.enter="goHome">
             <span class="brand-mark" aria-hidden="true"><SealMark /></span>
-            <span class="brand-name">国学命理</span>
+            <span class="brand-name">天枢阁</span>
           </div>
           <button
             type="button"

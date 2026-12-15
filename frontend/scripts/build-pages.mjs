@@ -13,7 +13,7 @@ if (!['http:', 'https:'].includes(site.protocol) || site.username || site.passwo
   throw new Error('VITE_SITE_URL must be an HTTP(S) URL without credentials, query or hash.');
 }
 if (!site.pathname.endsWith('/')) site.pathname += '/';
-const brand = '国学命理 · SuanminAgent';
+const brand = '天枢阁';
 const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const absolute = path => escape(new URL(path, site).href);
 const write = (path, content) => {
@@ -124,7 +124,7 @@ ${routes.map(path => `  <url><loc>${absolute(path)}</loc></url>`).join('\n')}
 // eligible. No blanket cache of navigation requests or live API responses.
 const assets = readdirSync(join(dist, 'assets')).filter(file =>
   /^[\w.-]+-[\w-]{8}\.(js|css|woff2?|png|webp|svg)$/.test(file)
-  || ['tianwen-brand.svg', 'tianwen-logo.webp'].includes(file));
+  || ['tianshu-mark.svg'].includes(file));
 const files = [
   ...routes, 'OFL-mashanzheng.txt', 'OFL-zcoolxiaowei.txt', 'manifest.webmanifest', 'kb-index.json', 'og-icon-192.png', 'og-icon-512.png',
   ...assets.map(file => 'assets/' + file),

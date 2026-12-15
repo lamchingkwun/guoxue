@@ -1,4 +1,4 @@
-# SuanminAgent 架构
+# 天枢阁架构
 
 ```mermaid
 flowchart TD

@@ -1,6 +1,6 @@
 <div align="center">
 
-# 国学命理 · SuanminAgent
+# 天枢阁
 
 在自己的电脑上排八字、推大运、查典籍
 

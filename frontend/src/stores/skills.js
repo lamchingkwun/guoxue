@@ -15,7 +15,7 @@ function hashColor(name) {
   return CATEGORY_COLORS[h % CATEGORY_COLORS.length];
 }
 
-// One distinct glyph per skill in the 命数天问 library; unknown skills fall back
+// One distinct glyph per skill; unknown skills fall back
 // to their initial. Exported so the sidebar can label sessions with the same mark.
 const GLYPHS = {
   bazi: '📜',
@@ -37,7 +37,7 @@ export const useSkillsStore = defineStore('skills', () => {
   const loading = ref(false);
   const error = ref(null);
 
-  // 命数天问 spans several disciplines; the backend no longer marks one as featured.
+  // The library spans several disciplines; the backend no longer marks one as featured.
   const featured = computed(() => list.value.find((s) => s.featured) || null);
 
   const filtered = computed(() => {

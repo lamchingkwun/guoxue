@@ -59,7 +59,7 @@ function download() {
   const g = c.getContext('2d');
   g.fillStyle = '#103f39'; g.fillRect(0,0,1000,1060);
   g.strokeStyle = '#b1a37b'; g.strokeRect(48,48,904,964);
-  g.fillStyle = '#e9cf9a'; g.font = '34px Georgia'; g.fillText('SuanminAgent   /   ' + t('四柱随记','四柱隨記','Four Pillars'),115,164);
+  g.fillStyle = '#e9cf9a'; g.font = '34px Georgia'; g.fillText(t('天枢阁','天樞閣','Tianshu Pavilion') + '   /   ' + t('四柱随记','四柱隨記','Four Pillars'),115,164);
   g.font = '78px serif'; g.fillText(title.value,115,336);
   g.font = '42px sans-serif'; g.fillStyle = '#fffcef';
   let line = '', y = 490;

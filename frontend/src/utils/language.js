@@ -38,8 +38,7 @@ export function installLanguage(root) {
 }
 
 // Workspace and navigation
-label('国学命理', '國學命理', 'SuanminAgent');
-label('国学命理智能体', '國學命理智能體', 'SuanminAgent');
+label('天枢阁', '天樞閣', 'Tianshu Pavilion');
 label('返回首页', '返回首頁', 'Home');
 label('首页', '首頁', 'Home');
 label('新对话', '新對話', 'New chat');
@@ -67,6 +66,7 @@ label('个人中心', '個人中心', 'Profiles');
 label('个人中心 · 档案', '個人中心 · 檔案', 'Saved profiles');
 label('典籍知识库', '典籍知識庫', 'Library');
 label('后台运营管理控制台', '後台營運管理控制台', 'Administration');
+label('天枢阁使用指南', '天樞閣使用指南', 'Tianshu Pavilion guide');
 label('最近对话', '最近對話', 'Recent chats');
 label('删除对话', '刪除對話', 'Delete chat');
 label('展开侧边栏', '展開側邊欄', 'Expand sidebar');

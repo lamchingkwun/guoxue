@@ -214,7 +214,7 @@ async function save() {
   <component :is="app" v-if="inStudio && app" />
   <div v-else class="start-page" :class="{ night, quiet }">
     <header class="mast">
-      <a class="home" href="#start" @click="reset"><SealMark class="mark" />{{ t('国学命理','國學命理','SuanminAgent') }}</a>
+      <a class="home" href="#start" @click="reset"><SealMark class="mark" />{{ t('天枢阁','天樞閣','Tianshu Pavilion') }}</a>
       <nav>
         <button class="night-switch" :aria-label="night?t('切换日间模式','切換日間模式','Light mode'):t('切换夜间模式','切換夜間模式','Dark mode')" :aria-pressed="night" @click="changeAppearance($event,toggleNight)">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
