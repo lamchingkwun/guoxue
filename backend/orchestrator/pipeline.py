@@ -31,6 +31,7 @@ from typing import Any, Awaitable, Callable
 
 from backend.config import Settings
 from backend.llm.client import LLMClient
+from backend.llm.divination import reading_sources
 from backend.llm.prompts import build_correction_messages, build_generation_messages
 from backend.ontology.guardrails import (
     BOUNDARY_DISCLAIMER,
@@ -76,6 +77,8 @@ INTENT_LABELS_ZH: dict[str, str] = {
     "astro_transit": "占星行运",
     "almanac_zeri": "黄历择日",
     "tarot_draw": "塔罗抽牌",
+    "oracle_reading": "解读原签",
+    "meihua_reading": "解读原卦",
     "cross_system": "跨体系对照",
     "knowledge_qa": "典籍问答",
     "confirm_action": "确认保存",
@@ -193,6 +196,7 @@ class SixStepOrchestrator:
             fault_injection=fault_injection or {},
             on_event=on_event,
             t0=t0,
+            turn_timeout=timeout,
             reading_style=reading_style,
         )
         try:
@@ -233,6 +237,7 @@ class SixStepOrchestrator:
         fault_injection: dict[str, Any],
         on_event: EventCallback | None,
         t0: float,
+        turn_timeout: float | None,
         reading_style: str = "plain",
     ) -> TurnResponse:
         session = self.state_store.get_or_create(session_id)
@@ -498,7 +503,10 @@ class SixStepOrchestrator:
                 lines.append(f"- ⚠️ {err}")
             for mf in req.missing_fields:
                 lines.append(f"- 📝 请补充：**{mf}**")
-            lines.append("\n补充后即可为您继续精准排盘或择日（如不知出生时辰可注明「时辰未知」，系统将做降级排盘）。")
+            if any(i in req.intents for i in (TaskIntent.ORACLE_READING, TaskIntent.MEIHUA_READING, TaskIntent.TAROT_DRAW)) and req.validation_errors:
+                lines = req.validation_errors
+            else:
+                lines.append("\n补充后即可为您继续精准排盘或择日（如不知出生时辰可注明「时辰未知」，系统将做降级排盘）。")
             reply = "\n".join(lines)
             await update_step(5, "done", "输出结构化缺项追问")
             self._append_history(session, user_text, reply)
@@ -624,8 +632,16 @@ class SixStepOrchestrator:
                             session.last_tarot = rec.output
 
             err_count = sum(1 for t in tool_calls if t.is_error)
+            if req.oracle:
+                facts["oracle"] = req.oracle
+            if req.meihua:
+                facts["meihua"] = req.meihua
             status_s3 = "warn" if err_count > 0 or any("降级" in w or "超时" in w for w in warnings) else "done"
             findings = [f"{TOOL_LABELS_ZH.get(t.tool_name, t.tool_name)}（{_summarize_tool_finding(t)}）" for t in tool_calls]
+            if req.oracle:
+                findings.append(f"签库第 {req.oracle['card_no']} 签 · {req.oracle['theme']}")
+            if req.meihua:
+                findings.append(f"已核对{req.meihua['ben_gua']['name']}与第 {req.meihua['moving_yao']} 爻")
             await update_step(
                 2,
                 status_s3,
@@ -650,6 +666,18 @@ class SixStepOrchestrator:
             await update_step(3, "skipped", "日常穿搭建议无需典籍检索")
         elif run_mode == RunMode.NO_ONTOLOGY_RAG:
             await update_step(3, "skipped", "消融模式：已关闭领域规则与混合检索")
+        elif req.oracle and "oracle" in facts:
+            facts["reading_question"] = req.reading_question
+            await update_step(3, "done", "已核对原签、出处与主题", (time.perf_counter() - s4_t) * 1000)
+        elif ("meihua" in facts or ("tarot" in facts and set(facts) <= {"tarot", "astro"})):
+            facts["reading_question"] = req.reading_question if req.reading_question is not None else user_text
+            citations = reading_sources(facts, self.kb.chunk_lookup.values())
+            label = "卦象与体用" if "meihua" in facts else "牌名与正逆位"
+            await update_step(3, "done" if citations else "warn",
+                              f"按{label}核对了 {len(citations)} 处资料", (time.perf_counter() - s4_t) * 1000,
+                              {"citation_ids": [c.chunk_id for c in citations]})
+            if citations:
+                await self._emit(on_event, {"type": "citations_ready", "citations": [c.model_dump() for c in citations]})
         else:
             await update_step(3, "running", "按所属体系混合检索典籍出处…")
             system_queries = self._build_rag_queries(req=req, facts=facts)
@@ -743,10 +771,25 @@ class SixStepOrchestrator:
                           insufficient_evidence=insufficient_evidence, run_mode=run_mode,
                           crisis_notice=guard.crisis_notice,
                           everyday_advice=TaskIntent.EVERYDAY_ADVICE in req.intents)
+        # Share one model budget between draft and correction. Reserve time to
+        # verify and return the original draw even if the provider hangs.
+        def model_time_left() -> float | None:
+            if "reading_question" not in facts:
+                return None
+            available = min(25.0, turn_timeout * 0.85) if turn_timeout and turn_timeout > 0 else 25.0
+            return max(0.0, t0 + available - time.perf_counter())
+
         if insufficient_evidence:
             draft, u1 = self.llm.synthesize_offline(**generation)
         else:
-            draft, u1 = await self._call_llm_or_offline(messages=gen_msgs, provider=provider, **generation)
+            try:
+                draft, u1 = await asyncio.wait_for(
+                    self._call_llm_or_offline(messages=gen_msgs, provider=provider, **generation),
+                    timeout=model_time_left(),
+                )
+            except asyncio.TimeoutError:
+                warnings.append("模型等待超时，已使用本地解读。")
+                draft, u1 = self.llm.synthesize_offline(**generation)
         usage = _add_usage(usage, u1)
 
         def verify(text: str) -> VerificationReport:
@@ -764,11 +807,12 @@ class SixStepOrchestrator:
                 await update_step(4, "running", "正在复核有出入的事实和引文…")
                 corr_msgs = build_correction_messages(original_messages=gen_msgs, draft=draft, issues=v_report.issues)
                 try:
-                    draft, u2 = await self.llm.chat(messages=corr_msgs, provider=provider)
+                    draft, u2 = await asyncio.wait_for(
+                        self.llm.chat(messages=corr_msgs, provider=provider), timeout=model_time_left())
                     usage = _add_usage(usage, u2)
                     v_report = verify(draft)
                     rejected.update(i.code for i in v_report.issues if i.severity == "error")
-                except RuntimeError:
+                except (RuntimeError, asyncio.TimeoutError):
                     pass
             if not v_report.passed:
                 warnings.append("未通过核验的解读已移除。")
@@ -794,7 +838,7 @@ class SixStepOrchestrator:
 
         # Emit Generative UI rich visual cards for chat bubble embedding
         rich_cards: list[dict[str, Any]] = []
-        if "bazi" in facts or "astro" in facts:
+        if "bazi" in facts or ("astro" in facts and "reading_question" not in facts):
             bz_f = facts.get("bazi") or {}
             as_f = facts.get("astro") or {}
             rich_cards.append({
@@ -823,7 +867,7 @@ class SixStepOrchestrator:
             tr_f = facts["tarot"].get("spread") or {}
             rich_cards.append({
                 "type": "tarot",
-                "spread": tr_f.get("spread_name") or tr_f.get("spread"),
+                "spread": tr_f.get("spread_name_zh") or tr_f.get("spread"),
                 "cards": tr_f.get("cards") or [],
             })
         if "bazi_fortune" in facts or "fortune" in facts:

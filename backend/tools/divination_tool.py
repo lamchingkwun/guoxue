@@ -76,7 +76,7 @@ ORACLE_CARDS: list[dict[str, str]] = [
     {"quote": "天下有风，姤；后以施命诰四方。", "source": "《周易·姤卦》", "category": "周易六十四卦", "grade": "中平", "theme": "邂逅明辨", "hint": "突如其来的邀约或机遇充满新鲜感，先查清底层契合度再做长承诺。"},
     {"quote": "泽上于地，萃；君子以除戎器，戒不虞。", "source": "《周易·萃卦》", "category": "周易六十四卦", "grade": "上吉", "theme": "聚势防微", "hint": "人气与资源正加速向你汇聚，同时做好风控预案方能把热度沉淀为资产。"},
     {"quote": "地中生木，升；君子以顺德，积小以高大。", "source": "《周易·升卦》", "category": "周易六十四卦", "grade": "上上", "theme": "稳步攀升", "hint": "如幼木破土节节拔高，不求一夜暴富，扎扎实实每一步都在增值。"},
-    {"quote": "泽无水，困；君子以致命遂志。", "source": "《周易·困卦》", "category": "周易六十四卦", "grade": "蓄势", "theme": "守志待通", "hint": "外援暂缺正是淬炼心性之时，言少行实、守住信念终见柳暗花明。"},
+    {"quote": "泽无水，困；君子以致命遂志。", "source": "《周易·困卦》", "category": "周易六十四卦", "grade": "蓄势", "theme": "守志待通", "hint": "泽里没有水，比喻条件受限。守志指的是在受限时仍抓住最重要的事，把力气用在能改变的地方。"},
     {"quote": "木上有水，井；君子以劳民劝相。", "source": "《周易·井卦》", "category": "周易六十四卦", "grade": "上吉", "theme": "源远流长", "hint": "像古井一样持续输出稳定价值，把服务或作品做到可复用便自带护城河。"},
     {"quote": "泽中有火，革；君子以治历明时。", "source": "《周易·革卦》", "category": "周易六十四卦", "grade": "上吉", "theme": "顺时革新", "hint": "旧方法已到边界，选准清晰节点有序求变，必能焕发全新生机。"},
     {"quote": "木上有火，鼎；君子以正位凝命。", "source": "《周易·鼎卦》", "category": "周易六十四卦", "grade": "上上", "theme": "立新成器", "hint": "经过充分沉淀，已具备确立新标准与稳固长远成果的底气。"},
@@ -140,6 +140,21 @@ def _hour_zhi_num(hour: int) -> int:
     return ((hour + 1) // 2) % 12 + 1
 
 
+def resolve_meihua(upper: str, lower: str, moving: int) -> dict[str, Any]:
+    """Reconstruct a completed cast without consulting the clock or drawing again."""
+    if upper not in _c.TRIGRAM_WUXING or lower not in _c.TRIGRAM_WUXING or not 1 <= moving <= 6:
+        raise ValueError("卦象或动爻无效")
+    lines = _c.hexagram_lines(upper, lower)
+    bian = _legacy_almanac._bian_gua(lines, moving)
+    return {
+        "ben_gua": _c.hexagram_of(upper, lower),
+        "hu_gua": _legacy_almanac._hu_gua(lines),
+        "bian_gua": bian,
+        "moving_yao": moving,
+        "ti_yong": _legacy_almanac._ti_yong(upper, lower, moving, bian),
+    }
+
+
 def cast_meihua_custom(
     *,
     mode: str = "time",
@@ -191,10 +206,8 @@ def cast_meihua_custom(
 
     upper = _c.XIANTIAN_NUM_TO_TRIGRAM[upper_n]
     lower = _c.XIANTIAN_NUM_TO_TRIGRAM[lower_n]
-    lines = _c.hexagram_lines(upper, lower)
-    hu = _legacy_almanac._hu_gua(lines)
-    bian = _legacy_almanac._bian_gua(lines, moving)
-    ti_yong = _legacy_almanac._ti_yong(upper, lower, moving, bian)
+    cast = resolve_meihua(upper, lower, moving)
+    hu, bian = cast["hu_gua"], cast["bian_gua"]
 
     return {
         "mode": mode,
@@ -203,13 +216,9 @@ def cast_meihua_custom(
         "cast_time": now.strftime("%Y-%m-%d %H:%M"),
         "upper_trigram": {"name": upper, "num": upper_n, "wuxing": _c.TRIGRAM_WUXING[upper]},
         "lower_trigram": {"name": lower, "num": lower_n, "wuxing": _c.TRIGRAM_WUXING[lower]},
-        "moving_yao": moving,
+        **cast,
         "moving_in": "下卦(内)" if moving <= 3 else "上卦(外)",
-        "ben_gua": _c.hexagram_of(upper, lower),
-        "hu_gua": hu,
-        "bian_gua": bian,
-        "ti_yong": ti_yong,
-        "ben_lines": list(lines),
+        "ben_lines": list(_c.hexagram_lines(upper, lower)),
         "hu_lines": list(_c.hexagram_lines(hu["upper"], hu["lower"])),
         "bian_lines": list(_c.hexagram_lines(bian["upper"], bian["lower"])),
     }

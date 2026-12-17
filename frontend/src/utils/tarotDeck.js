@@ -153,8 +153,8 @@ export function composeNaturalTarotPrompt({ question, spreadKey, picks, hasChart
     return `${i + 1}. ${spread.positions[i]}：${pick.card.nameZh}（${zh}）`;
   });
   const chartNote = hasChart
-    ? '请结合当前会话已核验的本命星盘（黄金黎明牌盘共鸣）与典籍牌义，为我做详尽通俗的深度解读与可执行建议。'
-    : '请结合牌阵位置关系、元素分布与典籍牌义，为我做详尽通俗的深度解读与可执行建议。';
+    ? '请结合问题逐张解读，说明我可以怎么做。有星盘时再补充相关信息。'
+    : '请结合问题逐张解读，说明我可以怎么做。';
   return [
     `我想用塔罗牌占卜一件事：${question}`,
     '',

@@ -18,6 +18,8 @@ from typing import Any
 
 from backend.ontology.guardrails import detect_unsupported_system
 from backend.tools.bazi_tool import lunar_to_solar
+from backend.tools.divination_tool import ORACLE_CARDS, resolve_meihua
+from backend.tools.tarot_tool import THREE_CARD_SPREADS
 from backend.ontology.schemas import (
     BirthProfile,
     CalendarType,
@@ -526,9 +528,71 @@ _EXPLICIT_TRADITIONAL_ADVICE_RE = re.compile(
 )
 
 
+def _studio_request(raw: str) -> ParsedRequest | None:
+    """Keep the question separate from the studio's result and suggested instructions.
+
+    The visible message is also what saved conversations resend on retry. Resolve
+    only complete handoffs, never arbitrary book titles, card names or dates.
+    """
+    req = ParsedRequest(raw_text=raw)
+    if raw.startswith("我想用塔罗牌占卜一件事：") and "我在灵感占卜台采用" in raw:
+        req.intents = [TaskIntent.TAROT_DRAW]
+        req.systems = [KnowledgeSystem.ASTROLOGY_TAROT]
+        question, _, layout = raw.partition("\n\n我在灵感占卜台采用")
+        req.reading_question = question.split("：", 1)[1].strip()
+        spread = re.match(r"「([^」]+)」牌阵", layout)
+        rows = re.findall(r"^([123])\. ([^：\n]+)：([^\n（]+)（(正位|逆位)）\s*$", layout, re.M)
+        if (not spread or spread[1] not in THREE_CARD_SPREADS or [r[0] for r in rows] != ["1", "2", "3"]
+                or "-".join(r[1] for r in rows) != spread[1]
+                or any(r[2] not in _TAROT_ZH_TO_ID for r in rows)
+                or len({r[2] for r in rows}) != 3):
+            req.validation_errors.append("无法核对三张牌的位置与正逆位，请从抽牌台重新发送这组牌。")
+        else:
+            req.tarot_cards = [_TAROT_ZH_TO_ID[r[2]] for r in rows]
+            req.tarot_orientations = ["reversed" if r[3] == "逆位" else "upright" for r in rows]
+            req.tarot_spread = THREE_CARD_SPREADS[spread[1]]
+        return req
+
+    lot = re.match(r"^(?:我心中所问是「(.*?)」，)?刚才在典籍答案之书抽到\s*(.*)", raw, re.S)
+    if lot:
+        req.intents = [TaskIntent.ORACLE_READING]
+        req.reading_question = lot[1] or ""
+        for number, card in enumerate(ORACLE_CARDS, 1):
+            expected = f"{card['source']} 的「{card['quote']}」（主题：{card['theme']}）"
+            if lot[2].startswith(expected):
+                req.oracle = {"card_no": number, **card}
+                break
+        if not req.oracle:
+            req.validation_errors.append("签文、主题和出处无法核对，请从答案之书重新发送原签。")
+        return req
+
+    if raw.startswith("我刚通过梅花易数（") and "起得一卦" in raw:
+        req.intents = [TaskIntent.MEIHUA_READING]
+        req.systems = [KnowledgeSystem.HUANGLI_FOLKLORE]
+        cast = re.search(
+            r"）起得一卦：本卦「([^」]+)」（上([乾兑离震巽坎艮坤])下([乾兑离震巽坎艮坤])），"
+            r"互卦「([^」]+)」，变卦「([^」]+)」，第\s*([1-6])\s*爻动，(.*?)。"
+            r"(?:所问之事：「(.*?)」。)?请", raw, re.S)
+        if cast:
+            ben, upper, lower, hu, bian, moving, state, question = cast.groups()
+            result = resolve_meihua(upper, lower, int(moving))
+            ty = result["ti_yong"]
+            expected = (f"体卦{ty['ti']['trigram']}({ty['ti']['wuxing']})、用卦{ty['yong']['trigram']}({ty['yong']['wuxing']})，"
+                        f"初势「{ty['ben']['relation']}·{ty['ben']['verdict']}」，终局「{ty['bian']['relation']}·{ty['bian']['verdict']}」")
+            if state == expected and [ben, hu, bian] == [result[k]["name"] for k in ("ben_gua", "hu_gua", "bian_gua")]:
+                req.meihua = result
+                req.reading_question = question or ""
+        if not req.meihua:
+            req.validation_errors.append("卦名、动爻和体用关系无法核对，请从起卦页重新发送原卦。")
+        return req
+    return None
+
+
 def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
     """Step 1 Ontology Parser: identify intents, extract slots, validate bounds & preconditions."""
     raw = (text or "").strip()
+    if studio := _studio_request(raw.replace("\r\n", "\n")):
+        return studio
     req = ParsedRequest(raw_text=raw)
 
     # Explicit confirmation / cancellation of pending mock write

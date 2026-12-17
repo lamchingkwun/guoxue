@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from backend.config import Settings
+from backend.llm.divination import offline_reading
 from backend.llm.grounding import evidence_line, evidence_question, select_evidence
 from backend.ontology.guardrails import BOUNDARY_DISCLAIMER
 from backend.ontology.schemas import CitationChunk, RunMode, TokenUsage
@@ -365,6 +366,9 @@ class LLMClient:
         parts: list[str] = []
         if crisis_notice:
             parts.append(crisis_notice)
+        if "reading_question" in facts:
+            parts.append(offline_reading(facts))
+            return "\n\n".join(parts), TokenUsage(model="offline-divination")
 
         # Pure-LLM / No-Calc-Tools offline simulation stays honest about missing deterministic calculations
         if run_mode == RunMode.PURE_LLM:
@@ -475,17 +479,11 @@ class LLMClient:
         tr = facts.get("tarot")
         if tr:
             sp = tr["spread"]
-            link = tr["correspondence"]
             card_lines = [
-                f"- **{c['position']}位**：{c['name_zh']}（{c['orientation']}）—— {c['position_question']}"
+                f"- **{c['position']}** · {c['name_zh']}（{c['orientation']}）"
                 for c in sp["cards"]
             ]
-            parts.append(
-                f"### 随机抽牌与占星对应（牌阵：{sp['spread_name_zh']} ｜ seed：`{tr['seed']}`）\n"
-                + "\n".join(card_lines)
-                + f"\n- **黄金黎明牌↔盘共鸣数**：`{link.get('resonance_count', 0)}`（{link.get('resonance_note', '')}）。"
-                + "\n- 注：塔罗洗牌由伪随机 seed 决定，换个 seed 即为另一副牌，仅作自我反思镜映。"
-            )
+            parts.append(f"### 塔罗 · {sp['spread_name_zh']}\n" + "\n".join(card_lines))
 
         # 6. Almanac & Natal Conflict Zeri
         alm_wrap = facts.get("almanac")

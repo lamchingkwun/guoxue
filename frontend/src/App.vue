@@ -480,9 +480,9 @@ function toggleSidebarOrMobile() {
   }
 }
 
-async function onStudioOpenChat(promptText) {
+async function onStudioOpenChat(promptText, reading) {
   activeView.value = 'chat';
-  await store.sendMessage(promptText);
+  await store.sendMessage(promptText, reading);
 }
 
 async function onPromptCard(card) {
@@ -582,9 +582,9 @@ function onKeydown(e) {
   }
 }
 
-async function onTarotComplete({ text }) {
+async function onTarotComplete({ text, reading }) {
   activeView.value = 'chat';
-  await store.sendMessage(text);
+  await store.sendMessage(text, reading);
 }
 
 async function copyReply(msg) {

@@ -19,6 +19,10 @@ import draw_cards as _legacy_draw  # type: ignore[import-not-found]
 import tally as _legacy_tally  # type: ignore[import-not-found]
 import tarot_astro_link as _legacy_link  # type: ignore[import-not-found]
 
+THREE_CARD_SPREADS = {
+    spread["name_zh"]: key for key, spread in _legacy_draw.SPREADS.items() if len(spread["positions"]) == 3
+}
+
 
 def draw_tarot(
     *,
@@ -46,9 +50,9 @@ def draw_tarot(
 
     warnings: list[str] = []
     if astro_chart is None:
-        warnings.append("当前未结合占星本命盘：仅展示塔罗牌面、元素统计及对应黄道象征，未计算本命盘共鸣。")
+        warnings.append("未载入星盘，本次按牌阵解读。")
     elif link_res.get("resonance_count", 0) == 0:
-        warnings.append("本次抽牌与本命盘直接共鸣数为 0（零共鸣属正常现象，绝不强行附会）。")
+        warnings.append("本次牌阵与本命星盘没有直接对应。")
 
     return {
         "spread": spread_res,

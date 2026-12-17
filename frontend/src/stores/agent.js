@@ -1093,7 +1093,7 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
-  async function sendMessage(text) {
+  async function sendMessage(text, reading = null) {
     const cleaned = String(text || '').trim();
     if (!cleaned || busy.value) return;
     activeView.value = 'chat';
@@ -1147,7 +1147,8 @@ export const useAgentStore = defineStore('agent', () => {
     const controller = new AbortController();
     activeAbortController = controller;
     let timeout = false;
-    const arm = () => setTimeout(() => { timeout = true; controller.abort(); }, 95000);
+    const arm = () => setTimeout(() => { timeout = true; controller.abort(); },
+      reading && isDirectAiActive.value ? 25000 : 95000);
     let deadline = arm();
     function progress() { clearTimeout(deadline); deadline = arm(); }
     elapsedTimer = setInterval(() => {
@@ -1163,6 +1164,11 @@ export const useAgentStore = defineStore('agent', () => {
         msg.steps = [];
         chat.steps = createInitialSteps();
         if (safety) { msg.text = safety; msg.blocked = true; return; }
+        if (reading) {
+          const { localReading } = await import('../engine/divinationReading.js');
+          msg.text = localReading(reading);
+          return;
+        }
         if (isEverydayStyleQuestion(cleaned)) {
           msg.text = offlineStyleAdvice();
           msg.insufficientEvidence = false;
@@ -1185,6 +1191,7 @@ export const useAgentStore = defineStore('agent', () => {
         await runDirectBrowserChat({
           config: directLlmConfig.value,
           message: cleaned,
+          reading,
           history: chat.messages.slice(0, -2),
           sessionSummary: chat.sessionSummary,
           persona: persona.value,
@@ -1216,6 +1223,7 @@ export const useAgentStore = defineStore('agent', () => {
               const data = ev.response;
               msg.id = data.turn_id || msg.id;
               msg.text = data.reply || msg.text;
+              msg.local = Boolean(data.local);
               msg.citations = data.citations || msg.citations;
               msg.verification = data.verification || null;
               msg.durationMs = data.duration_ms || Date.now() - startedAt;
@@ -1226,7 +1234,7 @@ export const useAgentStore = defineStore('agent', () => {
               }
               msg.streaming = false;
               msg.workflowExpanded = false;
-              msg.followUps = deriveFollowUps(chat.sessionSummary, msg);
+              msg.followUps = reading ? [] : deriveFollowUps(chat.sessionSummary, msg);
             }
           },
         });
@@ -1287,6 +1295,12 @@ export const useAgentStore = defineStore('agent', () => {
           msg.text = ev.text;
         } else if (ev.type === 'turn_complete' && ev.response) {
           const data = ev.response;
+          if (reading && data.timed_out) {
+            timeout = true;
+            msg.failed = true;
+            msg.text = '';
+            return;
+          }
           msg.id = data.turn_id || msg.id;
           msg.text = data.reply || msg.text;
           msg.blocked = Boolean(data.blocked);
@@ -1310,7 +1324,7 @@ export const useAgentStore = defineStore('agent', () => {
           }
           msg.streaming = false;
           msg.workflowExpanded = false;
-          msg.followUps = deriveFollowUps(chat.sessionSummary, msg);
+          msg.followUps = reading ? [] : deriveFollowUps(chat.sessionSummary, msg);
         } else if (ev.type === 'error') {
           msg.failed = true;
           msg.streaming = false;
@@ -1338,7 +1352,16 @@ export const useAgentStore = defineStore('agent', () => {
       if (!completed || assistantMsg.value.failed) throw new Error('Incomplete response');
     } catch {
       const msg = assistantMsg.value;
-      if (!msg.interrupted) {
+      if (reading && !msg.interrupted && !msg.blocked && !msg.text) {
+        const { localReading } = await import('../engine/divinationReading.js');
+        msg.local = true;
+        msg.failed = false;
+        msg.text = (timeout ? '等待超时' : '连接中断') + '，以下为本机解读。\n\n' + localReading(reading);
+        msg.citations = [];
+        msg.verification = null;
+        msg.steps = [];
+        chat.steps = createInitialSteps();
+      } else if (!msg.interrupted) {
         msg.failed = true;
         msg.error = timeout ? '等待时间过长，已停止请求。' : '未收到完整回答，请检查连接后重试。';
         if (!msg.text) msg.text = msg.error;

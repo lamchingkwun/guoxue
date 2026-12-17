@@ -13,6 +13,7 @@ import {
   composeNaturalTarotPrompt,
 } from '../../utils/tarotDeck.js';
 import { getTarotCardMeaning } from '../../utils/tarotMeanings.js';
+import { tarotReading } from '../../engine/divinationReading.js';
 import AtroposCard from '../vfx/AtroposCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
@@ -295,14 +296,16 @@ function openTarotShare() {
 }
 
 function submit() {
-  if (!done.value) return;
+  if (!done.value || store.busy) return;
+  const draw = {
+    question: question.value.trim(),
+    spreadKey: spreadKey.value,
+    picks: picks.map((p) => ({ card: p.card, reversed: p.reversed })),
+    hasChart: props.hasChart,
+  };
   emit('complete', {
-    text: composeNaturalTarotPrompt({
-      question: question.value.trim(),
-      spreadKey: spreadKey.value,
-      picks: picks.map((p) => ({ card: p.card, reversed: p.reversed })),
-      hasChart: props.hasChart,
-    }),
+    text: composeNaturalTarotPrompt(draw),
+    reading: tarotReading(draw),
   });
 }
 
@@ -595,8 +598,7 @@ function onFanKey(evt) {
       <!-- Built-in Instant Card Meaning Preview (appears immediately when all 3 cards drawn!) -->
       <section v-if="done" class="instant-reading">
         <div class="ir-head">
-          <h4>牌阵初读 · 牌义速览</h4>
-          <span>三牌已落定，可先浏览单牌要点，再让 AI 结合你的本命星盘做综合推演</span>
+          <h4>单牌含义</h4>
         </div>
         <div class="ir-grid">
           <article v-for="(p, idx) in picks" :key="p.card.id" class="ir-item">
@@ -616,10 +618,10 @@ function onFanKey(evt) {
         <button
           class="btn-draw-primary"
           type="button"
-          :disabled="!done || !!pending"
+          :disabled="!done || !!pending || store.busy"
           @click="submit"
         >
-          AI 结合本命星盘深度解牌 →
+          {{ store.busy ? '正在回答上一条问题' : '解读这组牌' }}
         </button>
       </div>
     </div>

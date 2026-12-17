@@ -78,6 +78,12 @@ def calculation_facts(facts: dict[str, Any]) -> dict[str, Any]:
             k: data["assessment"].get(k) for k in ("activity", "verdict", "conflicts", "vetoes")
         }
     if data := facts.get("tarot"):
-        selected["tarot"] = [{k: c.get(k) for k in ("position", "name_zh", "orientation")}
+        selected["tarot"] = [{k: c.get(k) for k in ("position", "name_zh", "orientation", "meaning", "source_id")}
                              for c in data["spread"]["cards"]]
+        if data.get("correspondence", {}).get("has_chart"):
+            selected["links"] = {c["name_zh"]: [r.get("detail") for r in c["resonances"][:2]]
+                                 for c in data["correspondence"]["cards"]}
+    for key in ("oracle", "meihua"):
+        if key in facts:
+            selected[key] = facts[key]
     return selected

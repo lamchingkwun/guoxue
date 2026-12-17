@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from backend.llm.grounding import plain_excerpt
+from backend.llm.divination import scenario
 from backend.ontology.schemas import CitationChunk, VerificationIssue, VerificationReport
 
 _CHUNK_ID_RE = re.compile(r"(?<![A-Za-z0-9-])((?:BZ|HL|AT)-[A-Za-z0-9]+-\d+)(?![A-Za-z0-9-])")
@@ -172,6 +173,34 @@ def verify_draft_reply(
                         expected=verdict,
                     )
                 )
+
+    if "reading_question" in facts:
+        # A source ID can be correct while the draw, orientation or topic is wrong.
+        question = facts["reading_question"]
+        topic = scenario(question)[0]
+        checked += 1
+        if topic and not re.search(topic, plain):
+            issues.append(VerificationIssue(code="reading_off_topic", message="请直接回答所问之事，联系具体场景给出行动建议。"))
+        if tr := facts.get("tarot"):
+            for card in tr["spread"]["cards"]:
+                name, direction = card["name_zh"], card["orientation"]
+                checked += 1
+                found = re.findall(re.escape(name) + r"[牌（(·:：-]*(正位|逆位)", plain)
+                if not found or set(found) != {direction}:
+                    issues.append(VerificationIssue(code="reading_wrong_card", message="逐张注明牌名和正确方向",
+                                                    expected=f"{name}（{direction}）"))
+        if lot := facts.get("oracle"):
+            checked += 1
+            if not any(s in plain for s in (lot["theme"], lot["quote"][:3], lot["source"].strip("《》").split("·")[-1])):
+                issues.append(VerificationIssue(code="reading_wrong_lot", message="请围绕原签解释，保留签文主题", expected=lot["theme"]))
+        if mh := facts.get("meihua"):
+            expected = [mh[k]["name"] for k in ("ben_gua", "hu_gua", "bian_gua")]
+            expected.extend(mh["ti_yong"][k]["relation"] for k in ("ben", "bian"))
+            checked += len(expected) + 1
+            if any(s not in plain for s in expected) or f"{mh['moving_yao']}爻" not in plain:
+                issues.append(VerificationIssue(code="reading_wrong_cast", message="核对三卦的完整卦名、动爻（阿拉伯数字）和体用关系"))
+        if re.search(r"(?:一定|必定|肯定|保证|注定|必然|百分之百|100%).{0,5}(?:赢|输|获奖|落选|成功|失败|通过|晋级|录取|淘汰|复合)", plain):
+            issues.append(VerificationIssue(code="deterministic_prediction", message="不可把象征解读当成确定结果。"))
 
     # 5. Verify IDs AND attributed short quotations. An ID alone never proves the claim.
     cited_ids = list(dict.fromkeys(_CHUNK_ID_RE.findall(draft)))

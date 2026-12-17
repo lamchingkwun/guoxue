@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia';
 import gsap from 'gsap';
 import { useAgentStore } from '../../stores/agent.js';
 import TarotDrawStage from '../chat/TarotDrawStage.vue';
+import { meihuaReading, oracleReading } from '../../engine/divinationReading.js';
 import ShareCardModal from '../visuals/ShareCardModal.vue';
 import AtroposCard from '../vfx/AtroposCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
@@ -44,13 +45,13 @@ function onDeleteJournal(id) {
 }
 
 function onTarotDone(payload) {
-  const txt = String(payload?.text || '');
+  const { question, cards, spread } = payload.reading;
   journal.value = appendDivinationEntry({
     kind: 'tarot',
-    title: '塔罗三牌阵抽牌',
-    subtitle: '西洋塔罗',
-    question: txt.slice(0, 48),
-    summary: txt.slice(0, 96),
+    title: spread,
+    subtitle: '塔罗三牌',
+    question,
+    summary: cards.map(c => c.position + ' · ' + c.name + '（' + c.orientation + '）').join('，'),
   });
   emit('tarot-complete', payload);
 }
@@ -129,12 +130,13 @@ async function runMeihua() {
 }
 
 function askAiMeihua() {
-  if (!mhResult.value) return;
+  if (!mhResult.value || store.busy) return;
   const r = mhResult.value;
   const q = r.question ? `所问之事：「${r.question}」。` : '';
   emit(
     'open-chat',
-    `我刚通过梅花易数（${r.method}）起得一卦：本卦「${r.ben_gua.name}」（上${r.upper_trigram.name}下${r.lower_trigram.name}），互卦「${r.hu_gua.name}」，变卦「${r.bian_gua.name}」，第 ${r.moving_yao} 爻动，体卦${r.ti_yong.ti.trigram}(${r.ti_yong.ti.wuxing})、用卦${r.ti_yong.yong.trigram}(${r.ti_yong.yong.wuxing})，初势「${r.ti_yong.ben.relation}·${r.ti_yong.ben.verdict}」，终局「${r.ti_yong.bian.relation}·${r.ti_yong.bian.verdict}」。${q}请引用《梅花易数》与《周易》六十四卦典籍为我做温和务实的解卦分析。`,
+    `我刚通过梅花易数（${r.method}）起得一卦：本卦「${r.ben_gua.name}」（上${r.upper_trigram.name}下${r.lower_trigram.name}），互卦「${r.hu_gua.name}」，变卦「${r.bian_gua.name}」，第 ${r.moving_yao} 爻动，体卦${r.ti_yong.ti.trigram}(${r.ti_yong.ti.wuxing})、用卦${r.ti_yong.yong.trigram}(${r.ti_yong.yong.wuxing})，初势「${r.ti_yong.ben.relation}·${r.ti_yong.ben.verdict}」，终局「${r.ti_yong.bian.relation}·${r.ti_yong.bian.verdict}」。${q}请结合卦象解释这件事可以怎么做。`,
+    meihuaReading(r),
   );
 }
 
@@ -251,12 +253,13 @@ function openOracleShare() {
 }
 
 function askAiOracle() {
-  if (!oracleCard.value) return;
+  if (!oracleCard.value || store.busy) return;
   const c = oracleCard.value;
   const q = c.question ? `我心中所问是「${c.question}」，` : '';
   emit(
     'open-chat',
-    `${q}刚才在典籍答案之书抽到 ${c.source} 的「${c.quote}」（主题：${c.theme}）。请结合典籍原义与现代生活视角，帮我延伸探讨如何落地行动。`,
+    `${q}刚才在典籍答案之书抽到 ${c.source} 的「${c.quote}」（主题：${c.theme}）。请结合原句解释我可以怎么做。`,
+    oracleReading(c),
   );
 }
 
@@ -496,7 +499,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
           </div>
 
           <div class="action-bar">
-            <button type="button" class="btn-solid" @click="askAiMeihua">AI 结合《周易》与《梅花易数》深度解卦</button>
+            <button type="button" class="btn-solid" :disabled="store.busy" @click="askAiMeihua">{{ store.busy ? '正在回答上一条问题' : '解读这一卦' }}</button>
           </div>
         </section>
       </div>
@@ -622,7 +625,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
             </div>
           </AtroposCard>
           <div class="action-bar" style="justify-content: center">
-            <button type="button" class="btn-solid" @click="askAiOracle">向 AI 延伸探讨</button>
+            <button type="button" class="btn-solid" :disabled="store.busy" @click="askAiOracle">{{ store.busy ? '正在回答上一条问题' : '解读这支签' }}</button>
             <button type="button" class="btn-outline" @click="openOracleShare">生成签文长图</button>
             <button type="button" class="btn-outline" @click="oracleCard = null">再求一签</button>
           </div>

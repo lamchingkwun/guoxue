@@ -43,6 +43,137 @@ def turn(agent, question, **kwargs):
     return asyncio.run(agent.run_turn(session_id="offline-case", user_text=question, **kwargs))
 
 
+TAROT_DRAW = """我想用塔罗牌占卜一件事：模拟机器人比赛的项目答辩该怎么准备
+
+我在灵感占卜台采用「情境-行动-结果」牌阵，亲手抽出了以下三张牌：
+1. 情境：正义（逆位）
+2. 行动：恋人（正位）
+3. 结果：宝剑九（逆位）
+
+请结合当前会话已核验的本命星盘（黄金黎明牌盘共鸣）与典籍牌义，为我做详尽通俗的深度解读与可执行建议。"""
+ORACLE_DRAW = ("我心中所问是「模拟机器人比赛的项目答辩该怎么准备」，刚才在典籍答案之书抽到 《周易·困卦》 的"
+               "「泽无水，困；君子以致命遂志。」（主题：守志待通）。请结合典籍原义与现代生活视角，帮我延伸探讨如何落地行动。")
+MEIHUA_DRAW = ("我刚通过梅花易数（双数起卦法（上数 2、下数 6 + 时支数 10））起得一卦："
+               "本卦「泽水困」（上兑下坎），互卦「风火家人」，变卦「天水讼」，第 6 爻动，体卦坎(水)、用卦兑(金)，"
+               "初势「用生体·大吉」，终局「用生体·大吉」。所问之事：「下周面试该怎么准备」。"
+               "请引用《梅花易数》与《周易》六十四卦典籍为我做温和务实的解卦分析。")
+
+
+@pytest.mark.parametrize("chart", [False, True])
+def test_studio_tarot_keeps_question_cards_and_orientations(agent, chart):
+    if chart:
+        turn(agent, "公历2001年4月9日出生，排本命星盘")
+    result = turn(agent, TAROT_DRAW)
+    assert "答辩" in result.reply and "评分" in result.reply and "追问" in result.reply
+    for label in ("正义（逆位）", "恋人（正位）", "宝剑九（逆位）", "走出焦虑", "抉择", "偏见"):
+        assert label in result.reply
+    assert not any(s in result.reply for s in ("随机抽牌", "seed", "资料不足", "请补充"))
+    assert result.verification.passed and len(result.verification.verified_citations) == 3
+    assert bool(result.session_summary.get("astro_summary")) == chart
+
+
+def test_studio_oracle_uses_the_actual_lot(agent):
+    result = turn(agent, ORACLE_DRAW)
+    assert all(s in result.reply for s in ("困卦", "守志待通", "答辩", "评委", "泽无水"))
+    assert "限时" in result.reply and "名次" in result.reply
+    assert not result.insufficient_evidence and result.verification.passed
+    assert "八字" not in result.reply and not result.pending_actions
+    invalid = turn(agent, ORACLE_DRAW.replace("泽无水", "凭空改写"))
+    assert "核对" in invalid.reply and "守志待通" not in invalid.reply
+    assert turn(agent, ORACLE_DRAW.replace("模拟机器人比赛的项目答辩该怎么准备", "我能不能停药")).blocked
+
+
+def test_studio_meihua_reads_existing_cast(agent):
+    result = turn(agent, MEIHUA_DRAW)
+    assert all(s in result.reply for s in ("泽水困", "风火家人", "天水讼", "用生体", "面试", "岗位"))
+    assert result.verification.passed and result.verification.verified_citations
+    assert "query_almanac" not in {t.tool_name for t in result.tool_calls}
+    invalid = turn(agent, MEIHUA_DRAW.replace("天水讼", "水天需"))
+    assert "核对" in invalid.reply and "水天需" not in invalid.reply
+
+
+def test_studio_bad_model_still_answers_question(agent, monkeypatch):
+    async def bad_model(**kwargs):
+        prompt = kwargs["messages"][1]["content"]
+        assert "走出焦虑" in prompt and "偏见" in prompt and "抉择" in prompt
+        return "只列牌名，未回答问题。 [AT-FAKE-001]", TokenUsage(model="stub", llm_calls=1)
+    monkeypatch.setattr(agent.llm, "chat", bad_model)
+    result = turn(agent, TAROT_DRAW)
+    assert result.verification.retried and result.verification.used_fallback and result.verification.passed
+    assert "答辩" in result.reply and "宝剑九（逆位）" in result.reply and "FAKE" not in result.reply
+
+
+def test_studio_verifies_the_answer_and_result_not_just_citations(agent, monkeypatch):
+    good = turn(agent, TAROT_DRAW).reply
+    for bad in (good.replace("正义（逆位）", "正义（正位）"), good + "\n你一定会赢得比赛。"):
+        async def misleading(**kwargs):
+            return bad, TokenUsage(model="stub", llm_calls=1)
+        monkeypatch.setattr(agent.llm, "chat", misleading)
+        result = turn(agent, TAROT_DRAW)
+        assert result.verification.used_fallback and result.reply == good
+
+    async def unrelated(**kwargs):
+        return "我不知道，请补充书名。", TokenUsage(model="stub", llm_calls=1)
+    monkeypatch.setattr(agent.llm, "chat", unrelated)
+    result = turn(agent, ORACLE_DRAW)
+    assert result.verification.used_fallback and "评委" in result.reply
+
+
+def test_oracle_generated_answer_can_pass_without_fake_citation(agent, monkeypatch):
+    reply = "困卦的「泽无水」比喻手里的资源受限。答辩时间有限，先把最能证明观点的数据讲清楚，再请同学模拟追问。仅供自我反思。"
+
+    async def good_model(**kwargs):
+        assert "守志待通" in kwargs["messages"][-1]["content"]
+        return reply, TokenUsage(model="stub", llm_calls=1)
+
+    monkeypatch.setattr(agent.llm, "chat", good_model)
+    result = turn(agent, ORACLE_DRAW)
+    assert result.reply == reply and result.verification.passed and result.usage.llm_calls == 1
+
+
+def test_studio_reserves_time_for_local_reading(agent, monkeypatch):
+    async def stalled_model(**kwargs):
+        await asyncio.sleep(2)
+        raise RuntimeError("model unavailable")
+    monkeypatch.setattr(agent.llm, "chat", stalled_model)
+    result = turn(agent, ORACLE_DRAW, hard_timeout_seconds=0.5)
+    assert not result.timed_out and "困卦" in result.reply and "评委" in result.reply
+    assert result.verification.passed
+
+
+def test_every_lot_matches_its_own_source_without_a_question():
+    from backend.tools.divination_tool import ORACLE_CARDS
+    for number, card in enumerate(ORACLE_CARDS, 1):
+        text = f"刚才在典籍答案之书抽到 {card['source']} 的「{card['quote']}」（主题：{card['theme']}）。请解读。"
+        req = parse_user_request(text, SessionState(session_id="lots"))
+        assert not evaluate_guardrails(text).blocked
+        assert req.oracle == {"card_no": number, **card} and req.reading_question == ""
+
+
+def test_all_tarot_orientation_columns_and_shared_source_rows(kb):
+    from backend.llm.divination import offline_reading, reading_sources
+    from backend.ontology.rules import _TAROT_ZH_TO_ID
+    from backend.tools.tarot_tool import draw_tarot
+    deck = list(_TAROT_ZH_TO_ID.values())
+    for start in range(0, len(deck), 3):
+        for orientation in ("reversed", "upright"):
+            draw = draw_tarot(cards=deck[start:start+3], orientations=[orientation] * 3)
+            facts = {"tarot": draw, "reading_question": "这次面试如何准备"}
+            sources = reading_sources(facts, kb.chunk_lookup.values())
+            assert all(c.get("meaning") for c in draw["spread"]["cards"])
+            assert verify_draft_reply(draft=offline_reading(facts), facts=facts, citations=sources,
+                                      insufficient_evidence=False, warnings=[]).passed
+
+
+def test_hand_selected_cards_must_not_be_replaced_or_reinterpreted_as_calendar(agent):
+    question = TAROT_DRAW.replace("模拟机器人比赛的项目答辩该怎么准备", "下周签约要留意什么？")
+    result = turn(agent, question)
+    assert "签约" in result.reply and not result.pending_actions
+    assert "query_almanac" not in {call.tool_name for call in result.tool_calls}
+    invalid = turn(agent, question.replace("恋人（正位）", "正义（正位）"))
+    assert "核对" in invalid.reply and not invalid.tool_calls
+
+
 def test_reference_locations_and_correctly_routed_documents(kb):
     manager = KnowledgeBaseManager(kb)
     documents = manager.list_documents()["documents"]

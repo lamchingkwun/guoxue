@@ -44,6 +44,8 @@ class TaskIntent(str, Enum):
     ASTRO_TRANSIT = "astro_transit"
     ALMANAC_ZERI = "almanac_zeri"
     TAROT_DRAW = "tarot_draw"
+    ORACLE_READING = "oracle_reading"
+    MEIHUA_READING = "meihua_reading"
     CROSS_SYSTEM = "cross_system"
     KNOWLEDGE_QA = "knowledge_qa"
     CONFIRM_ACTION = "confirm_action"
@@ -166,6 +168,10 @@ class ParsedRequest(BaseModel):
     tarot_seed: str | None = None
     tarot_cards: list[str] | None = None
     tarot_orientations: list[str] | None = None
+    # Only populated from a validated studio handoff, never from client-supplied facts.
+    reading_question: str | None = None
+    oracle: dict[str, Any] | None = None
+    meihua: dict[str, Any] | None = None
     write_intents: list[MockWriteType] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)
     validation_errors: list[str] = Field(default_factory=list)
