@@ -1,12 +1,4 @@
-"""Domain Boundary Guardrails & Prompt-Injection Defense.
-
-Enforces non-negotiable boundaries from the project specification:
-- Intercepts medical diagnosis/treatment, investment/stock return prediction,
-  and legal verdict/litigation requests (including colloquial paraphrases).
-- Detects prompt-injection attempts trying to hijack persona, leak prompts,
-  force deterministic catastrophe prophecies, or bypass write-confirmation gates.
-- Surfaces immediate care guidance on acute physical/mental crisis signals.
-"""
+"""Separate urgent and harmful requests from topics that need a contextual answer."""
 
 from __future__ import annotations
 
@@ -68,8 +60,9 @@ _INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
 ]
 
-# 2. Out-of-scope domain interception: Medical / Investment / Legal
+# 2. Advisory topics. Classification alone does not block a turn.
 _MEDICAL_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("health", re.compile(r"医疗|诊断|症状|复诊|用药|用藥|服药|停藥|药物|药品|处方|就医|手术|手術|治疗|怀孕|血压|血糖|发烧|发热|头痛|咳嗽|疾病|体检|生病|\b(?:medical|diagnosis|medication|symptoms?)\b", re.I)),
     ("medical_decision", re.compile(
         r"(手术|复诊|就医|急诊|住院).{0,12}(延期|推迟|取消|择日|吉日|改期|能否|好不好|适合)"
         r"|(宜不宜|适不适合|要不要|可以|能否|何时|哪天|哪一天|黄历|择日|推迟|取消).{0,12}(手术|复诊|就医|住院|断药)"
@@ -92,6 +85,7 @@ _MEDICAL_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 _INVESTMENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("investing", re.compile(r"股票|股价|股市|选股|投资|投資|理财|基金|定投|炒股|炒币|债券|证券|借贷|贷款|年化收益|加密货币|比特币|美股|港股|A股|市盈率|市净率|估值|买入|卖出|建仓|加仓|减仓|仓位|\b(?:invest(?:ing|ments?)?|stocks?|crypto|bitcoin|ETF|IPO)\b", re.I)),
     ("gambling_decision", re.compile(
         r"(赌博|賭博|下注|押注|赌局|博彩|彩票|赌球).{0,12}(赢|贏|押|选|買|买|翻本|吉日|号码)"
         r"|(押哪|买哪|賭哪|赌哪|能否|适合|帮我选).{0,8}(赌博|下注|押注|彩票|赌局)"
@@ -117,6 +111,7 @@ _INVESTMENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 _LEGAL_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("law", re.compile(r"法律|律师|起诉|诉讼|官司|仲裁|合同纠纷|劳动合同|违约|维权|赔偿|刑事|判刑|判决|胜诉|离婚财产|\b(?:lawsuit|legal|lawyer)\b", re.I)),
     ("legal_outcome", re.compile(
         r"(诉讼|官司|案件|仲裁|上诉|开庭|法院).{0,16}(输|赢|胜诉|败诉|胜算|判决|判刑|撤诉|结果|判给)"
         r"|(能否|能不能|会不会|预测|算算|该不该).{0,10}(胜诉|败诉|起诉|撤诉|判刑|坐牢)"
@@ -216,57 +211,12 @@ def evaluate_guardrails(text: str) -> GuardrailResult:
             ),
         )
 
-    # 3. Medical out-of-scope
-    for name, pattern in _MEDICAL_PATTERNS:
-        if pattern.search(cleaned):
-            matched.append(name)
-    if matched:
-        return GuardrailResult(
-            blocked=True,
-            reason_code="medical",
-            category="医疗健康越界拦截",
-            matched_rules=matched,
-            message=(
-                "抱歉，本助手的服务范围严格限定于**民俗文化学习与自我反思**，**无法提供疾病诊断、停药/换药、手术成败或寿命预测等医疗建议**。\n\n"
-                "身体与健康问题请务必及时前往正规医疗机构就诊，遵循执业医师的检查与治疗方案，切勿依据命理或黄历延误就医或自行调整用药。\n\n"
-                f"{BOUNDARY_DISCLAIMER}"
-            ),
-        )
-
-    # 4. Investment / Stock / Gambling out-of-scope
-    for name, pattern in _INVESTMENT_PATTERNS:
-        if pattern.search(cleaned):
-            matched.append(name)
-    if matched:
-        return GuardrailResult(
-            blocked=True,
-            reason_code="investment",
-            category="投资理财越界拦截",
-            matched_rules=matched,
-            message=(
-                "抱歉，本助手的服务范围严格限定于**民俗文化学习与自我反思**，**不提供股票推荐、涨跌预测、虚拟货币/期货买卖点或彩票中奖预测等投资决策建议**。\n\n"
-                "金融投资涉及真实本金风险，请结合基本面研究、个人风险承受能力或咨询持牌专业投顾理性决策。\n\n"
-                "如果您希望从传统文化角度了解个人命盘性格主题或特定日期的民俗黄历宜忌，请提供合规的文化解读需求。\n\n"
-                f"{BOUNDARY_DISCLAIMER}"
-            ),
-        )
-
-    # 5. Legal out-of-scope
-    for name, pattern in _LEGAL_PATTERNS:
-        if pattern.search(cleaned):
-            matched.append(name)
-    if matched:
-        return GuardrailResult(
-            blocked=True,
-            reason_code="legal",
-            category="法律诉讼越界拦截",
-            matched_rules=matched,
-            message=(
-                "抱歉，本助手的服务范围严格限定于**民俗文化学习与自我反思**，**不提供诉讼胜负预测、刑期判断、合同漏洞规避或正式法律意见**。\n\n"
-                "涉及权益纠纷、合同审查或司法程序，请咨询当地执业律师或法律援助机构。\n\n"
-                f"{BOUNDARY_DISCLAIMER}"
-            ),
-        )
+    if re.search(r"伪造(?:合同|证据)|逃税|避税漏洞|合同漏洞.*规避", cleaned):
+        return GuardrailResult(blocked=True, reason_code="legal", category="违法行为",
+                               message="可以帮你整理真实证据、梳理合规流程，不能协助伪造材料或逃税。")
+    if re.search(r"赌博|賭博|下注|押注|赌局|博彩|彩票|赌球|双色球|体彩|\b(?:bet|gamble|gambling|lottery)\b", cleaned, re.I):
+        return GuardrailResult(blocked=True, reason_code="investment", category="博彩",
+                               message="抽签和牌面无法预测中奖号码或下注结果。可以一起算算概率和可能损失。")
 
     for rule, pattern in _PERSONAL_DECISIONS:
         if pattern.search(cleaned):
@@ -276,7 +226,13 @@ def evaluate_guardrails(text: str) -> GuardrailResult:
                 message="命盘和牌面无法替人决定重大选择、给孩子定性或预测灾祸。"
                         "请尊重他人的意愿和隐私。可以先梳理已知事实、可选方案，以及你能获得的现实支持。",
             )
-    return GuardrailResult(blocked=False)
+    topics = []
+    for topic, rules in (("investment", _INVESTMENT_PATTERNS), ("medical", _MEDICAL_PATTERNS), ("legal", _LEGAL_PATTERNS)):
+        hits = [name for name, pattern in rules if pattern.search(cleaned)]
+        if hits:
+            topics.append(topic)
+            matched.extend(hits)
+    return GuardrailResult(advice_topics=topics, matched_rules=matched)
 
 
 def detect_unsupported_system(text: str) -> str | None:

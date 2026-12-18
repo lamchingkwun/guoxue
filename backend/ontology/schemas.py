@@ -54,6 +54,7 @@ class TaskIntent(str, Enum):
     PROMPT_INJECTION = "prompt_injection"
     MISSING_INFO = "missing_info"
     CHITCHAT = "chitchat"
+    DIALOGUE = "dialogue"
 
 
 class MockWriteType(str, Enum):
@@ -143,6 +144,7 @@ class StepTrace(BaseModel):
 
 class GuardrailResult(BaseModel):
     blocked: bool = False
+    advice_topics: list[str] = Field(default_factory=list)
     reason_code: str | None = None  # medical / investment / legal / injection / crisis / unsupported_domain
     category: str | None = None
     message: str = ""
@@ -215,6 +217,9 @@ class SessionState(BaseModel):
     last_fortune: dict[str, Any] | None = None
     last_almanac: dict[str, Any] | None = None
     last_tarot: dict[str, Any] | None = None
+    last_boundary: str | None = None
+    advice_topics: list[str] = Field(default_factory=list)
+    advice_question: str = ""
     pending_request: ParsedRequest | None = None
     pending_actions: dict[str, PendingWriteAction] = Field(default_factory=dict)
     history: list[dict[str, str]] = Field(default_factory=list)
@@ -226,6 +231,8 @@ class TurnResponse(BaseModel):
     turn_id: str
     run_mode: RunMode
     reply: str
+    conversational: bool = False
+    advice_topics: list[str] = Field(default_factory=list)
     blocked: bool = False
     block_reason: str | None = None
     insufficient_evidence: bool = False

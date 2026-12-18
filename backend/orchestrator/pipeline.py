@@ -31,6 +31,8 @@ from typing import Any, Awaitable, Callable
 
 from backend.config import Settings
 from backend.llm.client import LLMClient
+from backend.llm.advice import advice_body, advice_prompt, answer_with_notice, followup_topics, offline_advice
+from backend.llm.dialogue import boundary_reply, brief_reply, dialogue_messages, offline_dialogue, recent_context
 from backend.llm.divination import reading_sources
 from backend.llm.prompts import build_correction_messages, build_generation_messages
 from backend.ontology.guardrails import (
@@ -277,6 +279,9 @@ class SixStepOrchestrator:
         # High-risk requests must be intercepted before every generation mode.
         guard = evaluate_guardrails(user_text)
         if guard.blocked:
+            session.last_boundary = guard.reason_code
+            session.advice_topics = []
+            session.advice_question = ""
             await update_step(
                 0,
                 "blocked",
@@ -304,7 +309,12 @@ class SixStepOrchestrator:
         # ======================================================================
         # PURE LLM BASELINE MODE (Group A)
         # ======================================================================
-        if run_mode == RunMode.PURE_LLM:
+        previous_topics = session.advice_topics
+        topics = guard.advice_topics or followup_topics(user_text, previous_topics)
+        if not topics or topics != previous_topics or guard.advice_topics:
+            session.advice_question = user_text if topics else ""
+        session.advice_topics = topics
+        if run_mode == RunMode.PURE_LLM and not topics:
             for i in range(5):
                 steps[i].status = "skipped"
                 steps[i].summary = "纯大模型基线模式跳过"
@@ -344,38 +354,60 @@ class SixStepOrchestrator:
             )
 
         req = parse_user_request(user_text, session)
-        session.pending_request = None
-
-        # Handle greeting / capability overview cleanly & instantaneously
-        if TaskIntent.CHITCHAT in req.intents:
-            await update_step(0, "done", "已识别问候与使用咨询", (time.perf_counter() - s1_t) * 1000.0)
+        # Follow-ups to local safety decisions need only the reason, not the
+        # original sensitive question. They never go to the model or history.
+        boundary = None if topics else boundary_reply(user_text.strip(), session.last_boundary)
+        if not boundary:
+            session.last_boundary = None
+        # Completed studio draws still need their verified cards, quote or cast.
+        # Plain financial/health/legal questions never start a new draw or write.
+        advice_chat = topics and (req.reading_question is None or run_mode != RunMode.FULL_AGENT)
+        if boundary or advice_chat or TaskIntent.CHITCHAT in req.intents or TaskIntent.DIALOGUE in req.intents:
+            await self._emit(on_event, {"type": "conversation_start"})
+            await update_step(0, "done", "日常对话", (time.perf_counter() - s1_t) * 1000.0)
             for i in range(1, 5):
-                await update_step(i, "skipped", "直接回应功能说明")
-            intro = (
-                "你好，我是**天枢阁**的问答助手，专注于将传统干支历法、星象象征与经典原典结合，为你提供有据可查的民俗文化学习与自我反思参考：\n\n"
-                "1. **四柱八字排盘与大运流年**：支持公历与农历（含闰月），精准排算四柱、十神、藏干、大运顺逆与流年引动，并对照《穷通宝典》《三命通会》《滴天髓》等九部经典给出出处解读。\n"
-                "2. **西洋占星本命盘、行运与塔罗对照**：排算太阳、月亮、上升、宫位与主要相位，推演行运走势；也支持点击下方「抽牌」亲手抽三张塔罗牌，通过黄金黎明体系与本命盘交叉对照。\n"
-                "3. **黄历择日与命盘避冲**：结合具体事项（如签约、搬家、开业、出行）查询每日宜忌、建除、值神、冲煞与黄道吉时，并自动沿用本轮命盘核查冲克；如需记录提醒，会在二次确认后存入你的模拟档案。\n"
-                "4. **传统典籍与术语答疑**：随时可以直接问我任何八字、占星、塔罗或黄历概念（如「甲木生于酉月怎么调候」「水星逆行什么意思」「彭祖百忌有何讲究」）。\n\n"
-                "你可以直接告诉我你的出生日期、时间、性别与地点开始排盘，或询问某个具体日期的黄历讲究。"
-            )
+                await update_step(i, "skipped", "本轮无需排盘或检索")
+            blocked = False
+            if boundary:
+                reply, blocked = boundary
+            else:
+                text = user_text.strip()
+                context = recent_context(session, text)
+                if topics != previous_topics:
+                    context = []
+                reply = None if topics else brief_reply(text, bool(context))
+                if not reply and TaskIntent.CHITCHAT in req.intents:
+                    reply = "我是天枢阁，可以陪你聊聊，也能排八字、看星盘、解读塔罗和签文，或帮你查黄历。你想从哪件事说起？"
+                if not reply:
+                    await update_step(5, "running", "正在回复")
+                    messages = dialogue_messages(text, context)
+                    if topics:
+                        messages[0]["content"] += advice_prompt(topics)
+                    try:
+                        reply, usage = await self.llm.chat(messages=messages, provider=provider)
+                    except (RuntimeError, asyncio.TimeoutError):
+                        reply = ""
+                        usage = TokenUsage(model="offline-dialogue")
+                    if topics:
+                        reply = advice_body(reply)
+                    if not verify_draft_reply(draft=reply, facts={}, citations=[],
+                                              insufficient_evidence=False, warnings=[]).passed:
+                        reply = (offline_advice(text, topics, session.advice_question) if topics
+                                 else offline_dialogue(text, context, session))
+                reply = answer_with_notice(reply, topics)
+                self._append_history(session, user_text, reply)
+            self.state_store.touch(session)
             await self._emit(on_event, {"type": "assistant_stream_start"})
-            if on_event is not None:
-                for i in range(0, len(intro), 20):
-                    await self._emit(on_event, {"type": "assistant_delta", "text": intro[i : i + 20]})
-                    await asyncio.sleep(0.01)
-            await update_step(5, "done", "已介绍核心功能与使用方式")
-            self._append_history(session, user_text, intro)
+            await self._emit(on_event, {"type": "assistant_delta", "text": reply})
+            await update_step(5, "done", "已回复")
             return TurnResponse(
-                session_id=session_id,
-                turn_id=turn_id,
-                run_mode=run_mode,
-                reply=intro,
-                steps=steps,
-                usage=usage,
-                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                session_id=session_id, turn_id=turn_id, run_mode=run_mode, reply=reply,
+                conversational=True, advice_topics=topics, blocked=blocked, block_reason=session.last_boundary if blocked else None,
+                steps=steps, usage=usage, duration_ms=(time.perf_counter() - t0) * 1000.0,
                 session_summary=self.state_store.summarize(session),
             )
+
+        session.pending_request = None
 
         # Handle explicit user confirmation / cancellation of pending mock write
         if TaskIntent.CONFIRM_ACTION in req.intents:
@@ -753,6 +785,9 @@ class SixStepOrchestrator:
         s5_t = time.perf_counter()
         await update_step(4, "running", "正在核对计算结果和资料摘录…")
 
+        if topics and "reading_question" in facts:
+            facts["advice_topics"] = topics
+            session.advice_question = facts["reading_question"]
         gen_msgs = build_generation_messages(
             user_text=user_text,
             history=session.history,
@@ -793,7 +828,7 @@ class SixStepOrchestrator:
         usage = _add_usage(usage, u1)
 
         def verify(text: str) -> VerificationReport:
-            return verify_draft_reply(draft=text, facts=facts, citations=citations,
+            return verify_draft_reply(draft=answer_with_notice(text, topics), facts=facts, citations=citations,
                                       insufficient_evidence=insufficient_evidence, warnings=warnings)
 
         if run_mode == RunMode.NO_ONTOLOGY_RAG:
@@ -926,7 +961,7 @@ class SixStepOrchestrator:
                 )
                 pending_created.append(action)
 
-        final_reply = draft
+        final_reply = answer_with_notice(draft, topics)
 
         self._append_history(session, user_text, final_reply)
         self.state_store.touch(session)
@@ -945,6 +980,7 @@ class SixStepOrchestrator:
             turn_id=turn_id,
             run_mode=run_mode,
             reply=final_reply,
+            advice_topics=topics,
             insufficient_evidence=insufficient_evidence,
             steps=steps,
             tool_calls=tool_calls,

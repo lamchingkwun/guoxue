@@ -6,6 +6,8 @@ import { ref, computed, watch } from 'vue';
 import { setSoundEnabled, playGuqinPluck } from '../utils/vfx/soundscape.js';
 import { loadSkipDailySeal, saveSkipDailySeal } from '../utils/psychology.js';
 import staticCitiesData from '../data/cities.json';
+import { boundaryCategory, boundaryFollowUp, isConversation, localDialogue, quickDialogue } from '../engine/dialogue.js';
+import { adviceTopics, adviceAnswer, offlineAdvice } from '../engine/advice.js';
 import {
   calcLocalSolarTerm, calcLocalBaziQuick, calcLocalDailyFate,
   calcLocalFortune,
@@ -107,23 +109,15 @@ function makeChatId() {
 }
 
 function deriveFollowUps(summary, lastMsg) {
-  if (!lastMsg || lastMsg.blocked) return [];
+  if (!lastMsg || lastMsg.blocked || lastMsg.conversational || lastMsg.insufficientEvidence) return [];
   const findingsText = (lastMsg.findings || []).map((f) => f.label).join(' ');
-  const isGreeting = (lastMsg.steps || []).some((s) => s.summary?.includes('问候与使用咨询'));
-  if (isGreeting) {
-    return [
-      '公历 1998 年 5 月 12 日早 8 点半，男，广州出生，帮我排八字与占星本命盘',
-      '帮我看看明天适合搬家或签约吗？',
-      '甲木生于酉月在《穷通宝典》里怎么调候？',
-    ];
-  }
   const list = [];
   if (summary?.has_profile) {
     if (!findingsText.includes('大运')) {
-      list.push('结合刚才的命盘，推演 2026 年大运与流年走势');
+      list.push('结合刚才的命盘，看看今年的大运和流年');
     }
     if (!findingsText.includes('黄历')) {
-      list.push('结合刚才的命盘，帮我查 2026 年 11 月 28 日签约的黄历讲究');
+      list.push('结合刚才的命盘，看看明天签约的黄历讲究');
     }
     if (!lastMsg.pendingActions?.length && !summary?.tarot_summary) {
       list.push('结合我的命盘，抽三张塔罗牌对照近期事业方向');
@@ -418,6 +412,11 @@ export const useAgentStore = defineStore('agent', () => {
             role: m.role,
             text: m.text ?? m.content ?? '',
             streaming: false,
+            conversational: Boolean(m.conversational),
+            adviceTopics: Array.isArray(m.adviceTopics) ? m.adviceTopics : [],
+            local: Boolean(m.local),
+            blocked: Boolean(m.blocked),
+            boundary: m.boundary || null,
             bookmarked: Boolean(m.bookmarked),
             citations: m.citations || [],
             richCards: m.richCards || [],
@@ -576,6 +575,11 @@ export const useAgentStore = defineStore('agent', () => {
             id: m.id,
             role: m.role,
             text: m.text || '',
+            conversational: Boolean(m.conversational),
+            adviceTopics: m.adviceTopics || [],
+            local: Boolean(m.local),
+            blocked: Boolean(m.blocked),
+            boundary: m.boundary || null,
             bookmarked: Boolean(m.bookmarked),
             citations: m.citations || [],
             richCards: m.richCards || [],
@@ -1101,6 +1105,12 @@ export const useAgentStore = defineStore('agent', () => {
     const chat = activeChat.value;
     if (!chat) return;
 
+    const history = chat.messages.slice(-8);
+    const safety = sensitiveTopic(cleaned);
+    const topics = safety ? [] : adviceTopics(reading?.question || cleaned, history);
+    const boundary = !topics.length && !safety && !reading && boundaryFollowUp(cleaned, history);
+    const simple = !topics.length && !reading && quickDialogue(cleaned, history, deviceMode);
+    const plain = !reading && (topics.length || (!isEverydayStyleQuestion(cleaned) && isConversation(cleaned, history)));
     if (chat.messages.length === 0) {
       chat.title = cleaned.slice(0, 18) + (cleaned.length > 18 ? '…' : '');
     }
@@ -1123,6 +1133,8 @@ export const useAgentStore = defineStore('agent', () => {
       streaming: true,
       interrupted: false,
       blocked: false,
+      conversational: Boolean(plain || safety || boundary || simple),
+      adviceTopics: topics,
       bookmarked: false,
       insufficientEvidence: false,
       elapsedSec: 0,
@@ -1156,14 +1168,29 @@ export const useAgentStore = defineStore('agent', () => {
     }, 100);
 
     try {
-      const safety = sensitiveTopic(cleaned);
-      if (safety || (deviceMode && !isDirectAiActive.value)) {
+      if (safety || boundary || simple || (deviceMode && !isDirectAiActive.value)) {
         const msg = assistantMsg.value;
         msg.local = true;
         msg.workflowExpanded = false;
         msg.steps = [];
         chat.steps = createInitialSteps();
-        if (safety) { msg.text = safety; msg.blocked = true; return; }
+        if (safety) {
+          msg.text = safety;
+          msg.blocked = true;
+          msg.boundary = boundaryCategory(cleaned);
+          return;
+        }
+        if (boundary) {
+          msg.text = boundary.reply;
+          msg.boundary = boundary.boundary;
+          msg.blocked = boundary.blocked;
+          return;
+        }
+        if (simple) { msg.text = simple; return; }
+        if (topics.length) {
+          msg.text = adviceAnswer(offlineAdvice(cleaned, topics, history, reading), topics);
+          return;
+        }
         if (reading) {
           const { localReading } = await import('../engine/divinationReading.js');
           msg.text = localReading(reading);
@@ -1172,6 +1199,10 @@ export const useAgentStore = defineStore('agent', () => {
         if (isEverydayStyleQuestion(cleaned)) {
           msg.text = offlineStyleAdvice();
           msg.insufficientEvidence = false;
+          return;
+        }
+        if (plain) {
+          msg.text = localDialogue(cleaned, history);
           return;
         }
         const res = await searchLocalKb({ system: routeKbSystem(cleaned), query: cleaned, top_k: 3 });
@@ -1192,7 +1223,7 @@ export const useAgentStore = defineStore('agent', () => {
           config: directLlmConfig.value,
           message: cleaned,
           reading,
-          history: chat.messages.slice(0, -2),
+          history,
           sessionSummary: chat.sessionSummary,
           persona: persona.value,
           signal: controller.signal,
@@ -1224,6 +1255,10 @@ export const useAgentStore = defineStore('agent', () => {
               msg.id = data.turn_id || msg.id;
               msg.text = data.reply || msg.text;
               msg.local = Boolean(data.local);
+              msg.conversational = Boolean(data.conversational);
+              msg.adviceTopics = data.advice_topics || [];
+              msg.boundary = data.boundary || null;
+              msg.blocked = Boolean(data.blocked);
               msg.citations = data.citations || msg.citations;
               msg.verification = data.verification || null;
               msg.durationMs = data.duration_ms || Date.now() - startedAt;
@@ -1270,7 +1305,9 @@ export const useAgentStore = defineStore('agent', () => {
         if (!ev || typeof ev !== 'object') return;
         const msg = assistantMsg.value;
 
-        if (ev.type === 'step_update' && ev.step) {
+        if (ev.type === 'conversation_start') {
+          msg.conversational = true;
+        } else if (ev.type === 'step_update' && ev.step) {
           const idx = (ev.step.step_no || 1) - 1;
           if (idx >= 0 && idx < chat.steps.length) {
             chat.steps[idx] = { ...ev.step };
@@ -1304,6 +1341,9 @@ export const useAgentStore = defineStore('agent', () => {
           msg.id = data.turn_id || msg.id;
           msg.text = data.reply || msg.text;
           msg.blocked = Boolean(data.blocked);
+          msg.boundary = data.block_reason || null;
+          msg.conversational = Boolean(data.conversational || data.blocked);
+          msg.adviceTopics = data.advice_topics || [];
           msg.insufficientEvidence = Boolean(data.insufficient_evidence);
           msg.citations = data.citations || msg.citations;
           msg.verification = data.verification || null;
@@ -1352,7 +1392,15 @@ export const useAgentStore = defineStore('agent', () => {
       if (!completed || assistantMsg.value.failed) throw new Error('Incomplete response');
     } catch {
       const msg = assistantMsg.value;
-      if (reading && !msg.interrupted && !msg.blocked && !msg.text) {
+      if (topics.length && !msg.interrupted && !msg.blocked && !msg.text) {
+        msg.local = true;
+        msg.failed = false;
+        msg.text = adviceAnswer(offlineAdvice(cleaned, topics, history, reading), topics);
+        msg.citations = [];
+        msg.verification = null;
+        msg.steps = [];
+        chat.steps = createInitialSteps();
+      } else if (reading && !msg.interrupted && !msg.blocked && !msg.text) {
         const { localReading } = await import('../engine/divinationReading.js');
         msg.local = true;
         msg.failed = false;

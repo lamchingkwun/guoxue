@@ -87,6 +87,7 @@ test('offline subset does not show a successful model verification badge',async(
   const question = page.getByLabel('问题',{exact:true});
   await question.fill('帮我推荐股票买入日期');
   await question.press('Enter');
-  await expect(page.locator('.answer-prose').last()).toContainText('专业人士');
+  await expect(page.locator('.answer-prose').last()).toContainText('估值');
+  await expect(page.locator('.answer-prose').last()).toContainText('不构成投资建议');
   await expect(page.locator('.workflow-box')).toHaveCount(0);
 });

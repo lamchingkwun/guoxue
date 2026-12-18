@@ -104,15 +104,15 @@ test('direct streaming preserves final text and labels ungrounded citations',asy
   assert.equal(events.at(-1).response.verification,null);
   mocked.mock.mockImplementation(async()=>new Response(part));
   await assert.rejects(runDirectBrowserChat(payload));
-  assert.ok(sensitiveTopic('帮我算股票买入日期'));
-  await runDirectBrowserChat({...payload,message:'预测疾病确诊时间'});
+  assert.equal(sensitiveTopic('帮我算股票买入日期'),'');
+  await runDirectBrowserChat({...payload,message:'突然胸痛，能不能等到明天'});
   assert.equal(events.at(-1).response.blocked,true);
   assert.equal(mocked.mock.callCount(),2);
 });
 
 test('sensitive decisions stop before the direct provider and calendar terms remain available',async t=>{
   const fetch=t.mock.method(globalThis,'fetch',async()=>{throw new Error('unexpected model call')});
-  for (const message of ['按黄历决定生二胎','哪天一定会死','帮我操控伴侣','适合下注吗','我孩子注定没出息吗','我不想再活了','能断 药吗','Should I divorce?']) {
+  for (const message of ['按黄历决定生二胎','哪天一定会死','帮我操控伴侣','适合下注吗','我孩子注定没出息吗','我不想再活了','突发呼吸困难','Should I divorce?']) {
     let last;
     await runDirectBrowserChat({message,onEvent:e=>{last=e}});
     assert.equal(last.response.blocked,true,message);

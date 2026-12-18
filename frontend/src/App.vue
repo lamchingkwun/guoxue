@@ -653,7 +653,7 @@ function theaterProgressPct(msg) {
 }
 
 function deriveStudioBridges(msg) {
-  if (!msg || msg.streaming || msg.blocked || !msg.text) return [];
+  if (!msg || msg.streaming || msg.blocked || msg.conversational || msg.insufficientEvidence || !msg.text) return [];
   const corpus = `${msg.text} ${(msg.findings || []).map((f) => `${f.label} ${f.finding}`).join(' ')}`;
   const bridges = [];
   const pushUnique = (view, label, tag) => {
@@ -1306,7 +1306,7 @@ function onDrawerLinkClick(e) {
 
                     <div class="ai-body">
                       <!-- Dynamic Inline Workflow Accordion -->
-                      <div v-if="!msg.local" class="workflow-box" :class="{ running: msg.streaming, expanded: msg.workflowExpanded }">
+                      <div v-if="!msg.local && !msg.conversational" class="workflow-box" :class="{ running: msg.streaming, expanded: msg.workflowExpanded }">
                         <BorderBeam :active="msg.streaming && motionLevel !== 'minimal'" :duration="4.5" />
                         <button
                           class="workflow-header"

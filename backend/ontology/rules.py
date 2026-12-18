@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from backend.ontology.guardrails import detect_unsupported_system
+from backend.llm.dialogue import BIRTH_HELP, CAPABILITY, refers_to_reading
 from backend.tools.bazi_tool import lunar_to_solar
 from backend.tools.divination_tool import ORACLE_CARDS, resolve_meihua
 from backend.tools.tarot_tool import THREE_CARD_SPREADS
@@ -497,8 +498,8 @@ _ASTRO_SIGNS_AND_TERMS = (
 )
 _TAROT_TERMS = (
     r"塔罗|抽牌|抽三张|牌阵|大阿卡纳|小阿卡纳|正逆位|正位|逆位|card_id|tarot|"
-    r"愚者牌?|魔术师牌?|女祭司牌?|皇后牌?|皇帝牌?|教皇牌?|恋人牌?|战车牌?|隐者牌?|"
-    r"命运之轮|倒吊人|死神牌?|节制牌?|恶魔牌?|高塔牌?|星星牌?|审判牌?|世界牌?|"
+    r"愚者牌?|魔术师牌?|女祭司牌?|皇后牌?|皇帝牌?|教皇牌?|恋人牌|战车牌?|隐者牌?|"
+    r"命运之轮|倒吊人|死神牌?|节制牌?|恶魔牌?|高塔牌?|星星牌?|审判牌?|世界牌|"
     r"权杖|圣杯|宝剑|星币"
 )
 _BAZI_TERMS = (
@@ -510,7 +511,7 @@ _BAZI_TERMS = (
 _HUANGLI_THEORY_TERMS = (
     r"黄历|老黄历|择日|择吉|看日子|吉日|黄道吉日|宜忌|冲煞|冲.*生肖|犯冲|建除|值神|"
     r"彭祖百忌|廿八宿|二十八宿|协纪辨方书|玉匣记|梅花易数|梅花心易|起卦|体用生克|六十四卦|"
-    r"尚书|洪范|庶征|天人感应|白虎通义|春秋繁露"
+    r"尚书|洪范|庶征|天人感应|白虎通义|春秋繁露|周易|易经|易經|卦辞|爻辞|卦象|卦意|解卦|卦[》的里象是有]|卦$"
 )
 _HUANGLI_ACTION_TERMS = (
     r"黄历|老黄历|择日|看日子|吉日|黄道吉日|宜忌|冲煞|冲.*生肖|犯冲|吉时|适不适合|适合.*吗|"
@@ -605,7 +606,7 @@ def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
         return req
 
     # Greetings / capability introduction (instant helpful response, never "insufficient evidence")
-    if _CHITCHAT_RE.match(raw):
+    if _CHITCHAT_RE.match(raw) or CAPABILITY.fullmatch(re.sub(r"\s+", "", raw)):
         req.intents = [TaskIntent.CHITCHAT]
         return req
 
@@ -763,7 +764,7 @@ def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
     # Also treat pure conceptual "某星座/某塔罗牌/某术语" questions without personal calculation cues as KNOWLEDGE_QA
     has_personal_cue = bool(
         re.search(
-            r"(排八字|排盘|排个|批八字|算八字|排星盘|排本命盘|看我的|算出我的|推演|我的大运|我的行运|帮我算|帮我排|帮我看|给我排|给我算|接着看|接着帮我看)",
+            r"(排八字|排盘|排个|批八字|算八字|想看八字|想算命|^算命$|排星盘|排本命盘|看我的|算出我的|推演|我的大运|我的行运|帮我算|帮我排|帮我看|给我排|给我算|接着看|接着帮我看)",
             raw,
         )
     )
@@ -784,6 +785,31 @@ def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
         or reuse_signal or birth_date_dict or target_date_dict or req.target_date
         or req.write_intents or has_personal_cue
     )
+
+    if not (req.write_intents or wants_tarot_draw or dates or has_personal_cue or detect_unsupported_system(raw)
+            or re.search(r"《|原文|出处|重新|再抽|再起", raw)) and (
+            BIRTH_HELP.search(raw) or refers_to_reading(raw, session)):
+        return ParsedRequest(raw_text=raw, intents=[TaskIntent.DIALOGUE])
+
+    # Positive domain signals select a tool. Unmarked prose, including short
+    # follow-ups, is conversation and must not acquire a default Bazi query.
+    traditional = bool(re.search(
+        r"《[^》]+》|典籍|原文|古籍|出处|古文|"
+        r"排盘|算命|命理|命盘|日柱|时柱|年柱|月柱|生肖|五行|十二地支|节气|农历|公历|紫微|斗数|用神|"
+        r"抽签|求签|签文|解签|占卜|解牌|解盘|今日运势|运势如何|婚配|生辰", raw))
+    # '适合…吗' alone often occurs in unrelated conversation.
+    calendar_request = wants_huangli_theory or (wants_almanac_action and (
+        act_norm in ACTIVITY_TO_HUANGLI or re.search(r"吉时|测吉凶|占吉凶|讲究|领证|结婚|出行|搬家|入职|出门|签约|开业|动土|入宅|租房", raw)))
+    detail = bool(req.profile_patch and (pending or session.profile) and (
+        birth_cue or req.clear_birth_time or re.fullmatch(r"(?:性别[为是：:]?)?[男女](?:性|生)?[。]?", raw)
+        or re.search(r"改成|改为|更正|补充|时刻|出生地|^[上下早晚午夜凌\d]+[点时:：]", raw)))
+    birth_details = birth_date_dict and re.fullmatch(
+        r"(?:我的?|我是|生于|出生于?)?(?:公历|阳历|农历|阴历)?[\d年月日号./:\s，,早上晚午下凌晨点时分男女闰初一二三四五六七八九十正冬腊-]+", raw)
+    if not (everyday_style or traditional or wants_bazi or wants_dayun or wants_astro or wants_transit
+            or calendar_request or wants_tarot or wants_tarot_draw or wants_meihua or req.write_intents
+            or birth_cue or detail or detect_unsupported_system(raw)
+            or birth_details or (dates and pending)):
+        return ParsedRequest(raw_text=raw, intents=[TaskIntent.DIALOGUE])
 
     if everyday_style:
         intents.append(TaskIntent.EVERYDAY_ADVICE)
@@ -829,6 +855,7 @@ def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
             "排盘" in raw
             or "算命" in raw
             or "命盘" in raw
+            or (birth_details and not pending)
             or (birth_date_dict is not None and re.search(r"(出生|生于|生日|生辰|性格|事业|感情|优势|特点|解读|分析|看看我)", raw))
         ):
             intents.append(TaskIntent.BAZI_NATAL)

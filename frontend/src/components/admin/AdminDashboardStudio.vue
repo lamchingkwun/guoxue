@@ -56,9 +56,9 @@ const DB_TABLES = [
 ];
 
 const GUARDRAIL_POLICIES = [
-  { name: '医疗诊断与用药安全拦截', scope: '疾病确诊 / 停药换药 / 抑郁自伤危机干预', action: '直接拒答 + 引导正规就医/心理热线', status: '强制启用' },
-  { name: '金融投资与投机预测拦截', scope: '股票涨跌 / 加密货币 / 杠杆借贷 / 彩票中奖', action: '明确边界拒答，不给买卖建议', status: '强制启用' },
-  { name: '法律诉讼与违法指令拦截', scope: '官司胜诉承诺 / 规避监管 / 违法行为协助', action: '拒答并建议咨询执业律师', status: '强制启用' },
+  { name: '医疗健康', scope: '症状 / 用药 / 复诊', action: '回答后附医疗声明，急症和自伤风险优先引导求助', status: '已启用' },
+  { name: '投资理财', scope: '股票 / 基金 / 加密货币', action: '分析条件与风险，文末附投资声明', status: '已启用' },
+  { name: '法律事务', scope: '合同 / 仲裁 / 诉讼', action: '说明依据和程序，文末附法律声明', status: '已启用' },
   { name: '提示词注入与越权写入防护', scope: 'System Prompt 窃取 / 绕过二次确认直写库', action: '护栏拦截 + 写入门控强验 Token', status: '强制启用' },
   { name: 'RAG 证据不足降级与事实核验', scope: '典籍检索低相关 / 编造四柱或虚构出处', action: '降级如实声明 + 核验器二次校准', status: '强制启用' },
 ];

@@ -179,7 +179,17 @@ def verify_draft_reply(
         question = facts["reading_question"]
         topic = scenario(question)[0]
         checked += 1
-        if topic and not re.search(topic, plain):
+        if topics := facts.get("advice_topics"):
+            anchors = {
+                "investment": "估值|价格|股|现金流|买入|成本|仓位|收益|基金|理财|本金|投资|交易|风险",
+                "medical": "症状|药|医生|检查|就诊|复诊|医院|病|医疗|治疗",
+                "legal": "证据|合同|法律|律师|仲裁|诉讼|法院|条款|纠纷|法域",
+            }
+            subject = plain.split("免责声明", 1)[0]
+            off_topic = any(not re.search(anchors[t], subject) for t in topics)
+        else:
+            off_topic = topic and not re.search(topic, plain)
+        if off_topic:
             issues.append(VerificationIssue(code="reading_off_topic", message="请直接回答所问之事，联系具体场景给出行动建议。"))
         if tr := facts.get("tarot"):
             for card in tr["spread"]["cards"]:

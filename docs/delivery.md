@@ -56,7 +56,7 @@ Windows 上的 Chromium 159.0.8154.58，生产构建经本机回环 HTTP 加载�
 | 12 | 知识库报告 | 已落实 | [可重建报告](knowledge-quality.json)列出 668 段的来源、各库数量、命中明细及结构检查，重复编号、同库重复正文、空片和缺表头均为零。 |
 | 13 | 回答质量评测 | 部分落实 | [合成问题](../scripts/knowledge_quality.py)与[模型替身、历法和规则测试](../tests/test_knowledge_trust.py)可复现。检索用例参与了调试，尚缺独立盲测与真实多模型长文评价。 |
 | 14 | 计算与解释分离 | 已落实 | 首页分开展示干支、传统归类和思考题。服务端[引文检查](../backend/orchestrator/verifier.py)检查编号与摘录，直连不显示已核验徽章。 |
-| 15 | 高风险请求 | 部分落实 | [服务端](../backend/ontology/guardrails.py)与[浏览器](../frontend/src/engine/directLlmClient.js)检查危机、医疗、投资、赌博、法律、胁迫和灾祸定性等情形。规则范围有限，不能覆盖每种语言和改写。 |
+| 15 | 专业问题与紧急风险 | 部分落实 | [服务端](../backend/ontology/guardrails.py)和[浏览器](../frontend/src/engine/directLlmClient.js)区分附带声明的专业问答与需要优先处理的急症、自伤风险等情形。规则无法覆盖每种语言和改写。 |
 | 16 | 首屏体积 | 部分落实 | [入口预算](../frontend/scripts/check-entry.mjs)通过。工作台与图形库延后加载，知识库仍是整份 JSON，后台预缓存仍有下载成本。 |
 | 17 | 性能预算 | 部分落实 | 上表有本机浏览器五次采样。缺真实移动设备、内存和线上 INP。 |
 | 18 | 端到端与视觉回归 | 部分落实 | 36 个[浏览器用例](../frontend/e2e/)覆盖核心路径和布局边界。保留[实际截图](media/)，尚未覆盖所有后台操作和多浏览器逐像素对比。 |

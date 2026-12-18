@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from backend.ontology.schemas import CitationChunk, KnowledgeSystem
+from backend.llm.advice import offline_advice
 from backend.tools.divination_tool import ORACLE_CARDS
 
 
@@ -174,6 +175,30 @@ def offline_reading(facts: dict[str, Any]) -> str:
     topic = re.search(pattern, question) if pattern else None
     subject = f"这次{topic[0]}" if topic else "这件事"
     lines = []
+    topics = facts.get("advice_topics")
+    if topics:
+        lines.append(offline_advice(question, topics))
+        if lot := facts.get("oracle"):
+            lines.append(f"**第 {lot['card_no']} 签 · {lot['theme']}**  {lot['source']}「{lot['quote']}」")
+            if "investment" in topics:
+                lines.append(f"把「{lot['theme']}」放在投资里，可以理解为坚持自己的核查标准。即使看好一家公司，也要单独判断现在的价格是否合理。")
+            else:
+                lines.append(f"可以把「{lot['theme']}」当作整理思路的提示。把担心的事列出来，一项项对照已有证据。")
+        if tarot := facts.get("tarot"):
+            for card in tarot["spread"]["cards"]:
+                lines.append(f"- **{card['position']} · {card['name_zh']}（{card['orientation']}）**  {_quote(card)}")
+            lines.append("可以对照这组牌想想，哪些预期来自事实，哪些来自担心或期待。")
+            if ast := facts.get("astro"):
+                summary = ast["summary"]
+                signs = [label + summary[k] for label, k in (("太阳", "sun_sign"), ("月亮", "moon_sign"), ("上升", "asc_sign")) if summary.get(k)]
+                lines.append("本轮星盘为" + "、".join(signs) + "。星座位置不能验证现实中的风险。")
+        if mh := facts.get("meihua"):
+            ty = mh["ti_yong"]
+            lines.append(f"第 {mh['moving_yao']} 爻动，初势{ty['ben']['relation']}，变卦{ty['bian']['relation']}。")
+            for key, label in (("ben_gua", "本卦"), ("hu_gua", "互卦"), ("bian_gua", "变卦")):
+                gua = mh[key]
+                lines.append(f"- **{label} · {gua['name']}**  {_quote(gua)}")
+        return "\n\n".join(lines)
     if tarot := facts.get("tarot"):
         lines.extend(_tarot_lines(tarot, focus, (check, act, review)))
         if ast := facts.get("astro"):
