@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import NumberFlow from '@number-flow/vue';
 import { Motion, LayoutGroup } from 'motion-v';
@@ -91,6 +91,33 @@ function buildInstantDailyLocal(dateStr) {
   });
 }
 const showScoreDetail = ref(false);
+const scoreButton = ref(null);
+const scorePanel = ref(null);
+const scoreLabel = computed(() => translateUI('{score} 分').replace('{score}', daily.value?.score ?? ''));
+const scoreDetail = computed(() => {
+  const detail = daily.value?.score_breakdown;
+  if (!detail || !Array.isArray(detail.items)) return null;
+  const { base, items, min, max } = detail;
+  const raw = items.reduce((sum, item) => sum + item.delta, base);
+  if (Math.max(min, Math.min(max, raw)) !== daily.value.score) return null;
+  const terms = items.map(({ delta }) => (delta < 0 ? ' − ' : ' + ') + Math.abs(delta));
+  const equation = items.length ? base + terms.join('') + ' = ' + raw : '';
+  return { base, items, equation, raw };
+});
+
+async function toggleScoreDetail() {
+  showScoreDetail.value = !showScoreDetail.value;
+  if (!showScoreDetail.value) return;
+  await nextTick();
+  scorePanel.value?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
+
+function closeScoreDetail() {
+  if (!showScoreDetail.value) return;
+  showScoreDetail.value = false;
+  scoreButton.value?.focus();
+}
+
 const showProfileMenu = ref(false);
 
 // Behavioral Psychology & Ritual State
@@ -682,7 +709,7 @@ onBeforeUnmount(() => {
               @skip-forever="onSkipSealForever"
             />
 
-            <div v-else class="sanctuary-unsealed focus-hero">
+            <div v-else class="sanctuary-unsealed focus-hero" @keydown.esc="closeScoreDetail">
               <div class="hero-head-row">
                 <div class="hero-kicker-group" aria-live="polite">
                   <span class="hero-kicker">{{ daily.date }} {{ daily.weekday }} · {{ daily.lunar_label }} · 流日 {{ daily.day_ganzhi }}</span>
@@ -713,16 +740,17 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
 
-                <!-- Clickable Energy Ring (Click to peek score factors — zero extra button clutter!) -->
                 <button
+                  ref="scoreButton"
                   type="button"
                   class="orbital-gauge compact-gauge gauge-btn"
                   :aria-expanded="showScoreDetail"
-                  :aria-label="daily.score + ' 分，查看评分依据'"
-                  :title="showScoreDetail ? '收起评分依据' : '点击查看今日能量分依据'"
-                  @click="showScoreDetail = !showScoreDetail"
+                  :aria-controls="showScoreDetail ? 'daily-score-detail' : undefined"
+                  :aria-label="scoreLabel + ' · ' + translateUI(showScoreDetail ? '收起评分依据' : '查看评分依据')"
+                  :title="showScoreDetail ? '收起评分依据' : '查看评分依据'"
+                  @click="toggleScoreDetail"
                 >
-                  <svg viewBox="0 0 120 120" width="102" height="102">
+                  <svg viewBox="0 0 120 120" width="102" height="102" aria-hidden="true">
                     <g v-if="motionLevel==='rich' && !showSphere" class="score-orrery" fill="none" stroke="#f4d49b">
                       <circle cx="60" cy="60" r="65" stroke-width=".65" opacity=".76" />
                       <circle cx="60" cy="60" r="71" stroke-width="3" stroke-dasharray=".8 2.3" opacity=".68" />
@@ -765,9 +793,47 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <div v-if="showScoreDetail && daily.score_factors?.length" class="factors-bar">
-                <span v-for="f in daily.score_factors" :key="f" class="factor-chip">{{ f }}</span>
-              </div>
+              <section
+                v-if="showScoreDetail"
+                id="daily-score-detail"
+                ref="scorePanel"
+                class="score-detail"
+                aria-labelledby="daily-score-title"
+              >
+                <header class="score-heading">
+                  <h3 id="daily-score-title">评分依据</h3>
+                  <button class="score-close" type="button" aria-label="收起评分依据" @click="closeScoreDetail">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                      <path d="m6 15 6-6 6 6" />
+                    </svg>
+                  </button>
+                </header>
+                <template v-if="scoreDetail">
+                  <dl class="score-rows">
+                    <div>
+                      <dt><strong>基础分</strong><span>{{ daily._local_engine ? '本机简版' : '完整模式' }}</span></dt>
+                      <dd>{{ scoreDetail.base }}</dd>
+                    </div>
+                    <div v-for="item in scoreDetail.items" :key="item.label">
+                      <dt><strong>{{ item.label }}</strong><span>{{ item.reason }}</span></dt>
+                      <dd :class="item.delta > 0 ? 'score-gain' : 'score-loss'">{{ item.delta > 0 ? '+' : '−' }}{{ Math.abs(item.delta) }}</dd>
+                    </div>
+                  </dl>
+                  <div class="score-total">
+                    <span v-if="scoreDetail.equation">{{ scoreDetail.equation }}</span>
+                    <span v-else>当日无加减分</span>
+                    <span v-if="scoreDetail.raw !== daily.score">{{ scoreDetail.raw > daily.score ? '按上限计分' : '按下限计分' }}</span>
+                    <strong>{{ scoreLabel }}</strong>
+                  </div>
+                </template>
+                <template v-else>
+                  <!-- Older service responses expose only the original factor text. -->
+                  <ul v-if="daily.score_factors?.length" class="score-legacy">
+                    <li v-for="factor in daily.score_factors" :key="factor">{{ factor }}</li>
+                  </ul>
+                  <p v-else>暂时没有这一天的评分明细</p>
+                </template>
+              </section>
 
               <!-- ONE Highlighted Daily Micro-Action -->
               <button
@@ -2034,8 +2100,7 @@ onBeforeUnmount(() => {
 @container reading (min-width:700px){
   html[data-motion=rich] .sanctuary-grid.compact .gauge-btn{margin-right:clamp(50px,9cqw,125px);transform:translateY(42px) scale(1.20)}
   html[data-motion=rich] .sanctuary-grid.compact .gauge-btn:hover{transform:translateY(42px) scale(1.25)}
-  html[data-motion=rich] .sanctuary-hero:has(.factors-bar) .sanctuary-grid.compact .gauge-btn{transform:scale(1.08)}
-  html[data-motion=rich] .sanctuary-hero:has(.factors-bar) .sanctuary-title-row{padding-block:18px 25px}
+  html[data-motion=rich] .sanctuary-grid.compact .score-detail{margin-top:54px}
   html[data-motion=rich] .sanctuary-grid.compact .micro-action-card{max-width:57%}
 }
 @container reading (max-width:699px){
@@ -2625,19 +2690,71 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-.factors-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.score-detail {
+  position: relative;
+  container: score / inline-size;
+  min-width: 0;
+  padding: 0 18px;
+  scroll-margin-block: 12px;
+  border: 1px solid #edcf8f66;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #072532fa, #0a333cfa);
+  color: #fff1ce;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-
-.factor-chip {
-  font-size: 12px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
-  color: var(--ink-700);
+.score-heading, .score-total, .score-rows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.score-heading h3 {
+  margin: 0;
+  font: 600 17px/1.5 var(--font-serif);
+  letter-spacing: .06em;
+}
+.score-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+  color: #ffe1a7;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.score-close:hover { background: #ffffff12; }
+.score-rows { margin: 0; }
+.score-rows > div {
+  padding-block: 9px;
+  border-top: 1px solid #acd6cb33;
+}
+.score-rows dt { display: grid; grid-template-columns: 8em 1fr; align-items: baseline; gap: 12px; font-size: 14px; }
+.score-rows dt span, .score-total span, .score-legacy { font-size: 13px; color: #d0e4e0; }
+.score-rows dd { margin: 0; font-size: 16px; font-weight: 600; }
+.score-gain { color: #94ecd3; }
+.score-loss { color: #ffbca6; }
+.score-total {
+  border-top: 1px solid #e3c17e77;
+  padding-block: 10px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.score-total span { font-size: 14px; }
+.score-total strong { margin-left: auto; color: #ffdf9e; font-size: 18px; }
+.score-legacy { margin: 0 0 14px; padding-left: 1.2em; }
+@container score (max-width: 470px) {
+  .score-rows dt { grid-template-columns: 1fr; gap: 2px; }
+  .score-rows > div { align-items: baseline; }
+  .score-total span { font-size: 13px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion=minimal]) .score-detail { animation: show-score .17s ease-out; }
+  @keyframes show-score { from { opacity: 0; transform: translateY(-5px); } }
 }
 
 .hero-summary {

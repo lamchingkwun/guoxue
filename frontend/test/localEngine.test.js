@@ -93,6 +93,21 @@ describe('Browser Local-First Bazi/Almanac/Fortune Engine', () => {
     assert.ok(daily.score >= 52 && daily.score <= 96);
     assert.equal(daily.active_profile.is_demo, false);
   });
+
+  it('keeps the daily base, individual points and upper limit visible even on neutral days', () => {
+    for (const [target_date, expected, deltas] of [
+      ['2026-12-19', 79, [3]],
+      ['2026-12-21', 76, []],
+      ['2027-01-03', 96, [9, 8, 4, 3]],
+    ]) {
+      const {score, score_breakdown: detail} = calcLocalDailyFate({target_date});
+      assert.equal(detail.base, 76);
+      assert.deepEqual(detail.items.map(item => item.delta), deltas);
+      assert.ok(detail.items.every(item => item.reason && item.label));
+      assert.equal(score, expected);
+      assert.equal(Math.max(detail.min, Math.min(detail.max, detail.base + deltas.reduce((a,b) => a+b, 0))), score);
+    }
+  });
 });
 
 describe('Browser Local-First 668-Chunk KB Search Engine', () => {

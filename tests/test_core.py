@@ -534,6 +534,23 @@ def test_knowledge_base_crud_reindex_and_security(monkeypatch):
         client.delete(f"/api/knowledge/docs/{test_sys}/{test_file}", headers=adm_hdr)
 
 
+def test_daily_score_breakdown_matches_actual_score():
+    from backend.tools.daily_tool import calc_daily_fortune
+
+    chart = calc_bazi(birth_date="1998-05-12", birth_time="08:30")
+    for date, expected_score, deltas in [
+        ("2026-12-19", 84, [9, 7]),
+        ("2026-12-27", 49, [-5, -10, -12, 8]),
+    ]:
+        result = calc_daily_fortune(target_date=date, bazi_chart=chart)
+        detail = result["score_breakdown"]
+        assert detail["base"] == 68
+        assert [item["delta"] for item in detail["items"]] == deltas
+        assert all(item["label"] and item["reason"] for item in detail["items"])
+        assert len(detail["items"]) == len(result["score_factors"])
+        assert detail["base"] + sum(deltas) == result["score"] == expected_score
+
+
 def test_p0_p1_daily_synastry_divination_and_moods():
     client = TestClient(app)
     client.post("/api/mock-db/reset")
@@ -544,6 +561,7 @@ def test_p0_p1_daily_synastry_divination_and_moods():
     assert r_day.status_code == 200
     d_day = r_day.json()
     assert 35 <= d_day["score"] <= 96
+    assert d_day["score_breakdown"]["base"] == 68
     assert d_day["day_title"]
     assert len(d_day["ribbon"]) == 7
     assert d_day["astro_daily"]["lunar_phase"]["name"]

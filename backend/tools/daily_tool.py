@@ -290,50 +290,54 @@ def calc_daily_fortune(
     archetype = TEN_GOD_ARCHETYPES[ten_god]
 
     # Deterministic score calculation (transparent breakdown)
-    score = 68
+    base, lower, upper = 68, 38, 96
+    items: list[dict[str, Any]] = []
     score_factors: list[str] = []
 
+    def adjust(delta: int, label: str, reason: str, legacy: str) -> None:
+        items.append({"label": label, "reason": reason, "delta": delta})
+        score_factors.append(legacy.format(points=f"{delta:+d}"))
+
+    deity = alm["tianshen"]["name"]
     if alm["tianshen"]["luck"] == "吉":
-        score += 9
-        score_factors.append(f"值神{alm['tianshen']['name']}（黄道吉日 +9）")
+        adjust(9, f"值神 · {deity}", f"{deity}属于黄道值神", f"值神{deity}（黄道吉日 {{points}}）")
     else:
-        score -= 5
-        score_factors.append(f"值神{alm['tianshen']['name']}（黑道宜稳 -5）")
+        adjust(-5, f"值神 · {deity}", f"{deity}属于黑道值神", f"值神{deity}（黑道宜稳 {{points}}）")
 
     zx = alm["zhixing"]
     if zx in {"成", "开", "定", "除", "执"}:
-        score += 7
-        score_factors.append(f"建除{zx}日顺遂 (+7)")
+        adjust(7, f"建除 · {zx}日", "成、开、定、除、执日计入加分", f"建除{zx}日顺遂 ({{points}})")
     elif zx in {"破", "闭"}:
-        score -= 10
-        score_factors.append(f"建除{zx}日宜慎 (-10)")
+        adjust(-10, f"建除 · {zx}日", "破日、闭日计入减分", f"建除{zx}日宜慎 ({{points}})")
 
     assessment = evaluate_almanac_bazi_conflicts(almanac=alm, bazi=bazi_chart, activity=None, weather=None)
     conflicts = assessment.get("conflicts") or []
     vetoes = assessment.get("vetoes") or []
     if conflicts:
-        score -= 12
-        score_factors.append("流日与本命地支有冲克 (-12)")
+        clash_names = {"zodiac_day_clash": "生肖", "zodiac_hour_clash": "生肖",
+                       "day_pillar_clash": "日支", "month_pillar_clash": "月支"}
+        clashes = "、".join(dict.fromkeys(clash_names.get(c["type"], "地支") for c in conflicts))
+        adjust(-12, "地支 · 相冲", f"与本命{clashes}相冲，冲克只扣一次", "流日与本命地支有冲克 ({points})")
     elif natal_day_zhi and ZHI_LIUHE.get(day_zhi) == natal_day_zhi:
-        score += 10
-        score_factors.append(f"流日「{day_zhi}」与日支「{natal_day_zhi}」六合 (+10)")
+        adjust(10, "地支 · 六合", f"流日「{day_zhi}」与本命日支「{natal_day_zhi}」为六合",
+               f"流日「{day_zhi}」与日支「{natal_day_zhi}」六合 ({{points}})")
     elif natal_day_zhi and _same_sanhe(day_zhi, natal_day_zhi):
-        score += 7
-        score_factors.append(f"流日「{day_zhi}」与日支「{natal_day_zhi}」半合 (+7)")
+        adjust(7, "地支 · 半合", f"流日「{day_zhi}」与本命日支「{natal_day_zhi}」同属一组三合",
+               f"流日「{day_zhi}」与日支「{natal_day_zhi}」半合 ({{points}})")
 
     # Five-element balancing check
     wx_strength = ((bazi_chart or {}).get("wangshuai_inputs") or {}).get("wuxing_strength") or {}
     if wx_strength:
         weakest_wx = min(wx_strength, key=lambda k: wx_strength[k])
         if day_gan_wx == weakest_wx or day_zhi_wx == weakest_wx:
-            score += 8
-            score_factors.append(f"流日干支补益命局偏弱五行「{weakest_wx}」 (+8)")
+            adjust(8, "五行 · 补益", f"流日「{day_gz}」含命盘中偏弱的「{weakest_wx}」",
+                   f"流日干支补益命局偏弱五行「{weakest_wx}」 ({{points}})")
         lucky_wx = weakest_wx
     else:
         # Public mode: recommend the element that harmonizes / flows from today's stem
         lucky_wx = WUXING_SHENG.get(day_gan_wx, "木")
 
-    score = max(38, min(96, score))
+    score = max(lower, min(upper, base + sum(item["delta"] for item in items)))
 
     # Build actionable suggestions & cautions
     suggest = list(archetype["suggest"])
@@ -425,6 +429,7 @@ def calc_daily_fortune(
         "day_title": archetype["day_title"],
         "tagline": archetype["tagline"],
         "score": score,
+        "score_breakdown": {"base": base, "min": lower, "max": upper, "items": items},
         "score_factors": score_factors,
         "summary": archetype["summary"],
         "suggest": suggest,

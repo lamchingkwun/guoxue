@@ -1093,35 +1093,39 @@ export function calcLocalDailyFate({ target_date, profile = null, bazi_pillars =
     const gWx = GAN_WUXING[dg];
     const zWx = ZHI_WUXING[dz];
     const curTg = computeTenGod(dmGan, dg);
-    let sc = 76;
+    const base = 76, min = 52, max = 96;
+    const items = [];
     const factors = [];
+    const adjust = (delta, label, reason, legacy, gap = ' ') => {
+      items.push({ delta, label, reason });
+      factors.push(`${legacy}${gap}(${delta > 0 ? '+' : ''}${delta})`);
+    };
     if (gWx === weakestWx || zWx === weakestWx) {
-      sc += 9;
-      factors.push(`流日「${gz}」补足原局喜用「${weakestWx}」(+9)`);
+      adjust(9, '五行 · 补益', `流日「${gz}」含命盘中偏弱的「${weakestWx}」`,
+        `流日「${gz}」补足原局喜用「${weakestWx}」`, '');
     } else if (WUXING_SHENG[gWx] === weakestWx) {
-      sc += 5;
-      factors.push(`日干生扶原局偏弱「${weakestWx}」(+5)`);
+      adjust(5, '五行 · 生扶', `日干属${gWx}，${gWx}生${weakestWx}，生扶命盘中偏弱的「${weakestWx}」`,
+        `日干生扶原局偏弱「${weakestWx}」`, '');
     }
     if (ZHI_LIUHE[dz] === dayZhi) {
-      sc += 8;
-      factors.push(`日支「${dz}${dayZhi}」六合贵人顺畅 (+8)`);
+      adjust(8, '地支 · 六合', `流日「${dz}」与本命日支「${dayZhi}」为六合`, `日支「${dz}${dayZhi}」六合贵人顺畅`);
     } else if (ZHI_CHONG[dz] === dayZhi) {
-      sc -= 10;
-      factors.push(`流日「${dz}」冲本命日支「${dayZhi}」，宜放慢节奏 (-10)`);
+      adjust(-10, '地支 · 相冲', `流日「${dz}」与本命日支「${dayZhi}」相冲`,
+        `流日「${dz}」冲本命日支「${dayZhi}」，宜放慢节奏`);
     }
     if (['正印', '食神', '正财', '正官', '偏财'].includes(curTg)) {
-      sc += 4;
-      factors.push(`十神「${curTg}」主事助力 (+4)`);
+      adjust(4, `十神 · ${curTg}`, `日主「${dmGan}」遇流日天干「${dg}」，按${curTg}加分`, `十神「${curTg}」主事助力`);
     } else if (['七杀', '劫财'].includes(curTg)) {
-      sc -= 3;
-      factors.push(`十神「${curTg}」张力偏高，适合集中攻坚 (-3)`);
+      adjust(-3, `十神 · ${curTg}`, `日主「${dmGan}」遇流日天干「${dg}」，按${curTg}减分`,
+        `十神「${curTg}」张力偏高，适合集中攻坚`);
     }
     if (l.getDayTianShenLuck() === '吉') {
-      sc += 3;
-      factors.push(`黄道值神「${l.getDayTianShen()}」(+3)`);
+      const deity = l.getDayTianShen();
+      adjust(3, `值神 · ${deity}`, `${deity}属于黄道值神`, `黄道值神「${deity}」`, '');
     }
-    sc = Math.max(52, Math.min(96, sc));
-    return { score: sc, gz, tg: curTg, factors, lunar: l };
+    const raw = items.reduce((score, item) => score + item.delta, base);
+    return { score: Math.max(min, Math.min(max, raw)), gz, tg: curTg, factors, lunar: l,
+      breakdown: { base, min, max, items } };
   };
 
   const todayCalc = scoreForDate(dtObj);
@@ -1163,6 +1167,7 @@ export function calcLocalDailyFate({ target_date, profile = null, bazi_pillars =
     day_title: guide.day_title,
     tagline: guide.short,
     score: todayCalc.score,
+    score_breakdown: todayCalc.breakdown,
     prev_score: prevCalc.score,
     score_factors: todayCalc.factors.length ? todayCalc.factors : ['今日干支与原局平和呼应，按既定步调扎实推进'],
     summary: `今日流日「${dayGz}」（${tg}当值），${guide.day_tip}`,
