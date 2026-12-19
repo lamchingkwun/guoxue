@@ -1,12 +1,12 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { translateUI } from '../../utils/language.js';
 import { changeAppearance } from '../../utils/appearance.js';
 import { useAgentStore } from '../../stores/agent.js';
 import FluidToggle from '../vfx/FluidToggle.vue';
 import CelestialMotion from '../vfx/CelestialMotion.vue';
-import { DIRECT_LLM_PRESETS, clearDirectLlmConfig, testDirect } from '../../engine/directLlmClient.js';
+import { DIRECT_LLM_PRESETS, clearDirectLlmConfig, hasSavedModel, testDirect } from '../../engine/directLlmClient.js';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -42,42 +42,64 @@ const {
 const showAdvancedConn = ref(props.initialShowAdvanced);
 const directForm = ref({ ...directLlmConfig.value });
 const directSavedTip = ref('');
+const editingModel = ref(false);
+const savedModel = ref(hasSavedModel());
+const testing = ref(false);
+let testSequence = 0;
 
-watch(
-  () => props.open,
-  (isOpen) => {
-    if (isOpen) {
-      directForm.value = { ...directLlmConfig.value };
-      directSavedTip.value = '';
-    }
-  },
-);
+watch(directForm, () => {
+  testSequence++;
+  testing.value = false;
+  directSavedTip.value = '';
+}, {deep:true, flush:'sync'});
+
+const modelEditor = ref(null);
+async function toggleModelEditor() {
+  directForm.value = { ...directLlmConfig.value };
+  editingModel.value = !editingModel.value;
+  if (editingModel.value) {
+    await nextTick();
+    modelEditor.value?.scrollIntoView({ block:'nearest', behavior:'instant' });
+  }
+}
 
 function selectDirectPreset(presetKey) {
   const p = DIRECT_LLM_PRESETS[presetKey];
-  if (!p) return;
+  if (!p || directForm.value.preset === presetKey) return;
   directForm.value.preset = presetKey;
   directForm.value.apiKey = '';
   directForm.value.baseUrl = p.baseUrl;
   directSavedTip.value = '';
-  if (p.model) directForm.value.model = p.model;
+  directForm.value.model = p.model;
 }
 
 async function checkDirect() {
+  const seq = ++testSequence;
+  testing.value = true;
   directSavedTip.value = '正在获取模型列表…';
-  try { directSavedTip.value = await testDirect(directForm.value); }
-  catch { directSavedTip.value = '未能连接，请检查地址、模型名、权限与跨域设置。'; }
+  try {
+    const message = await testDirect({ ...directForm.value, enabled:true });
+    if (seq === testSequence) directSavedTip.value = message;
+  } catch {
+    if (seq === testSequence) directSavedTip.value = '未能连接，请检查地址、模型名、权限与跨域设置。';
+  } finally {
+    if (seq === testSequence) testing.value = false;
+  }
 }
 function forgetDirect() {
   directLlmConfig.value = clearDirectLlmConfig();
-  directForm.value = directLlmConfig.value;
-  directForm.value = { ...directForm.value };
-  directSavedTip.value = '已移除直连配置。';
+  directForm.value = { ...directLlmConfig.value };
+  savedModel.value = false;
+  editingModel.value = false;
+  directSavedTip.value = '已清除配置与密钥';
 }
-function saveDirectSettings() {
+function saveDirectSettings(enabled = true, config = directForm.value) {
   try {
-    store.updateDirectLlmConfig(directForm.value);
-    directSavedTip.value = isDirectAiActive.value ? '已保存，后续问题将发往所选端点。' : '已关闭直连。';
+    store.updateDirectLlmConfig({ ...config, enabled });
+    directForm.value = { ...directLlmConfig.value };
+    savedModel.value = true;
+    editingModel.value = false;
+    directSavedTip.value = enabled ? '已启用自己的模型' : '已停用，配置已保留';
   } catch (e) { directSavedTip.value = e.message; }
 }
 function toggleStorage() {
@@ -100,27 +122,24 @@ function toggleStorage() {
 
       <div class="field-group">
         <FluidToggle :model-value="store.deviceMode" label="仅在此设备保存" @change="toggleStorage" />
-        <p class="dac-desc">切换后会重新加载，两个模式的记录分开保存。模型直连不受影响。</p>
+        <p class="dac-desc">切换后会重新加载，两个模式的记录分开保存。</p>
         <a href="./privacy/" target="_blank" rel="noopener">数据与隐私</a>
       </div>
-      <!-- Flagship Zero-Backend Direct Browser BYOK / Local Ollama Panel -->
-      <div class="field-group direct-ai-card" :class="{ active: directForm.enabled }">
+      <div ref="modelEditor" class="field-group direct-ai-card" :class="{ active: editingModel }">
         <div class="dac-head">
-          <div>
-
-            <label>浏览器直连 AI</label>
-          </div>
-          <FluidToggle
-            v-model="directForm.enabled"
-            aria-label="浏览器直连 AI"
-            @change="(v) => { if (!v) saveDirectSettings() }"
-          />
+          <button type="button" class="model-entry" :aria-expanded="editingModel"
+            :aria-controls="editingModel ? 'own-model-form' : undefined" @click="toggleModelEditor">
+            <svg class="model-icon" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+              <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/>
+            </svg>
+            <span>配置自己的模型</span>
+            <svg class="model-chevron" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
+          </button>
+          <FluidToggle v-if="savedModel && !editingModel" :model-value="isDirectAiActive"
+            aria-label="使用自己的模型" @change="saveDirectSettings($event, directLlmConfig)" />
         </div>
-        <p class="dac-desc">
-          问题、最近对话和排盘摘要会发送到所选模型服务，可能计费。密钥默认只在本标签页保存。
-        </p>
-
-        <div v-if="directForm.enabled" class="dac-body">
+        <span v-if="savedModel && !editingModel" class="saved-model">{{ directLlmConfig.model }}</span>
+        <form v-if="editingModel" id="own-model-form" class="dac-body" @submit.prevent="saveDirectSettings()">
           <div class="dac-presets">
             <button
               v-for="(p, pKey) in DIRECT_LLM_PRESETS"
@@ -128,47 +147,42 @@ function toggleStorage() {
               type="button"
               class="dac-preset-btn"
               :class="{ active: directForm.preset === pKey }"
+              :aria-pressed="directForm.preset === pKey"
               @click="selectDirectPreset(pKey)"
             >
-              {{ p.label }}
+              {{ translateUI(p.label) }}
             </button>
           </div>
 
           <div class="dac-fields">
-            <input
-              v-model="directForm.baseUrl" aria-label="模型地址" @input="directForm.apiKey = ''"
-              class="field-input"
-              placeholder="API Base URL（如 https://api.deepseek.com/v1 或 http://localhost:11434/v1）"
-            />
+            <label for="model-url">模型地址</label>
+            <input id="model-url" v-model.trim="directForm.baseUrl" type="url" required spellcheck="false"
+              @input="directForm.apiKey = ''" autocomplete="off" class="field-input" placeholder="https://example.com/v1" />
             <div class="dac-row-2">
-              <input
-                v-model="directForm.model" aria-label="模型名称"
-                class="field-input"
-                placeholder="模型名（如 deepseek-chat / qwen2.5:14b）"
-              />
-              <input
-                v-model="directForm.apiKey" aria-label="直连密钥"
-                type="password"
-                class="field-input"
-                autocomplete="off"
-                placeholder="API Key（本地 Ollama 可留空）"
-              />
+              <div>
+                <label for="model-name">模型名称</label>
+                <input id="model-name" v-model.trim="directForm.model" class="field-input" required
+                  autocomplete="off" spellcheck="false" placeholder="Model ID" />
+              </div>
+              <div>
+                <label for="model-key">API Key</label>
+                <input id="model-key" v-model="directForm.apiKey" type="password" class="field-input"
+                  autocomplete="off" placeholder="本地模型可留空" />
+              </div>
             </div>
-            <label><input type="checkbox" v-model="directForm.remember" /> 在此浏览器长期保存密钥（仅限私人设备）</label>
+            <label class="remember-key"><input type="checkbox" v-model="directForm.remember" /> 在此浏览器长期保存密钥（仅限私人设备）</label>
+            <p class="dac-desc">问题、最近对话和排盘摘要会发送到所选模型服务，可能计费。密钥默认只在本标签页保存。</p>
             <div class="dac-actions">
-              <button type="button" class="btn-outline sm" @click="checkDirect">测试连接</button>
-              <button type="button" class="btn-solid sm" @click="saveDirectSettings">保存直连配置</button>
-              <span v-if="isDirectAiActive" class="dac-ok-pill">直连已启用</span>
+              <button type="button" class="btn-outline sm" :disabled="testing" @click="checkDirect">{{ testing ? '连接中…' : '测试连接' }}</button>
+              <button type="submit" class="btn-solid sm">保存并启用</button>
             </div>
-
           </div>
-        </div>
+        </form>
+        <p v-if="directSavedTip" role="status" class="dac-desc">{{ translateUI(directSavedTip) }}</p>
+        <button v-if="savedModel" type="button" class="model-forget" @click="forgetDirect">清除配置与密钥</button>
       </div>
-
-      <button type="button" class="btn-outline sm" @click="forgetDirect">清除直连配置与密钥</button>
-      <p v-if="directSavedTip" role="status">{{ directSavedTip }}</p>
-      <div v-if="!isDirectAiActive && providers.length" class="field-group">
-        <label>选用云端 AI 推理档位</label>
+      <div v-if="!editingModel && !isDirectAiActive && providers.length > 1" class="field-group">
+        <label>应用提供的模型</label>
         <div class="pref-option-list">
           <button
             v-for="p in providers"
@@ -346,7 +360,7 @@ function toggleStorage() {
 .modal-scrim {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 130;
   background: rgba(10, 14, 15, 0.56);
   backdrop-filter: blur(8px);
   display: flex;
@@ -414,16 +428,18 @@ function toggleStorage() {
 }
 
 .direct-ai-card {
+  scroll-margin-block: 64px 12px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
   border-radius: 13px;
-  padding: 13px 14px;
+  padding: 4px 14px;
   transition: border-color 0.2s ease;
 }
 
 .direct-ai-card.active {
   border-color: var(--jade-700);
   background: var(--jade-50);
+  padding-bottom: 14px;
 }
 
 .dac-head {
@@ -433,15 +449,15 @@ function toggleStorage() {
   gap: 10px;
 }
 
-.dac-badge {
-  display: inline-block;
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--jade-100);
-  color: var(--jade-900);
-}
+.model-entry,.model-forget{display:flex;align-items:center;border:0;background:none;cursor:pointer;padding:0;color:var(--ink-700)}
+.model-entry{flex:1;gap:10px;min-height:44px;font:600 14px var(--font-sans);text-align:left;color:var(--ink-900)}
+.model-icon,.model-entry:hover,.model-entry[aria-expanded=true]{color:var(--jade-700)}
+.model-chevron{margin-left:auto;transition:transform .2s ease}
+.model-entry[aria-expanded=true] .model-chevron{transform:rotate(180deg)}
+.saved-model{font-size:13px;color:var(--ink-700);overflow-wrap:anywhere;margin-top:-6px}
+.model-forget{font-size:12px;align-self:flex-start;min-height:34px;color:var(--seal)}
+.direct-ai-card button:focus-visible,.dac-fields input:focus-visible{outline:2px solid var(--jade-700);outline-offset:2px}
+.direct-ai-card > .dac-desc{padding-bottom:6px}
 
 .dac-desc {
   margin: 0;
@@ -458,8 +474,8 @@ function toggleStorage() {
 }
 
 .dac-presets {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
   gap: 6px;
 }
 
@@ -468,15 +484,17 @@ function toggleStorage() {
   background: var(--bg-surface);
   color: var(--ink-700);
   border-radius: 8px;
-  padding: 4px 9px;
-  font-size: 11.5px;
+  padding: 5px 4px;
+  min-height: 37px;
+  font-size: 12.5px;
+  transition: background-color .16s, border-color .16s;
   cursor: pointer;
 }
 
 .dac-preset-btn.active {
-  border-color: var(--jade-700);
-  background: var(--jade-900);
-  color: #fff;
+  border-color: var(--selected-bg);
+  background: var(--selected-bg);
+  color: var(--selected-ink);
   font-weight: 600;
 }
 
@@ -488,21 +506,22 @@ function toggleStorage() {
 
 .dac-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+  gap: 10px;
 }
+.dac-row-2 > div {display:grid;gap:6px;min-width:0}
+.dac-fields .field-input {min-width:0;min-height:42px;font-size:14px;background:var(--bg-surface)}
+.dac-fields .remember-key {display:flex;align-items:center;gap:7px;font-weight:400;min-height:32px;cursor:pointer}
+.remember-key input{accent-color:var(--jade-700);width:16px;height:16px;margin:0;flex-shrink:0}
 
 .dac-actions {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin-top: 6px;
 }
-
-.dac-ok-pill {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--jade-700);
-}
+.dac-actions button {min-height:42px;flex:1}
+.dac-actions button:disabled {opacity:.6;cursor:wait}
 
 .field-input {
   border: 1px solid var(--border-strong);
@@ -722,6 +741,13 @@ function toggleStorage() {
   @keyframes preview-glide{from{transform:translate(-30px,9px);opacity:.4}}
 }
 @media (max-width: 600px) {
+  .modal-scrim {padding:10px}
+  .pref-modal {padding:14px;gap:14px}
+  .pref-modal .drawer-head {top:-14px}
+  .direct-ai-card {padding-inline:11px}
+  .dac-presets {grid-template-columns:1fr 1fr}
+  .dac-fields .field-input {font-size:16px}
+  .dac-actions button, .dac-preset-btn {min-height:44px}
   .pref-persona-grid,
   .dac-row-2 {
     grid-template-columns: 1fr;

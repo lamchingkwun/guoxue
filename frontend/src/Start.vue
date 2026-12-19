@@ -4,7 +4,7 @@ import SolarDial from './components/SolarDial.vue';
 import MomentField from './components/common/MomentField.vue';
 import { calcLocalBaziQuick, calcLocalSolarTerm } from './engine/localBaziEngine.js';
 import { languageCodes, elements, elementNames, meanings, readingText, routes } from './utils/reading.js';
-import { readSetting, writeSetting, countEvent } from './utils/preferences.js';
+import { readSetting, writeSetting, countEvent, motionPreference } from './utils/preferences.js';
 import { deviceOnly } from './utils/api.js';
 import { searchLocalKb } from './engine/localKbEngine.js';
 import SealMark from './components/common/SealMark.vue';
@@ -18,6 +18,11 @@ const app = shallowRef(null);
 const inStudio = ref(false);
 const birth = ref('');
 const time = ref('');
+const gender = ref(null);
+const genderOptions = computed(() => [
+  { value: 'male', label: t('男','男','Male') },
+  { value: 'female', label: t('女','女','Female') },
+]);
 const result = ref(null);
 const sources = ref([]);
 const slot = ref(null);
@@ -29,11 +34,12 @@ const shared = ref(null);
 const night = ref(readSetting('suanmin_theme_v1','light') === 'dark');
 const selectedTerm = ref(null);
 const term = computed(() => selectedTerm.value || calcLocalSolarTerm(validBirthDate(),birth.value ? time.value : ''));
-const quiet = computed(() => {
-  if (inStudio.value) return true;
-  return matchMedia('(prefers-reduced-motion: reduce)').matches || readSetting('suanmin_motion_level_v1') === 'minimal';
-});
-const rich = computed(()=>!quiet.value && readSetting('suanmin_motion_level_v1')==='rich');
+const homeMotion = computed(() => inStudio.value ? null : motionPreference());
+const quiet = computed(() => homeMotion.value === 'minimal');
+const rich = computed(() => homeMotion.value === 'rich');
+watch(homeMotion, level => {
+  if (level) document.documentElement.dataset.motion = level;
+}, { immediate: true });
 
 function validBirthDate() {
   if (birth.value && birth.value >= '1900-01-01' && birth.value <= '2100-12-31') {
@@ -177,7 +183,12 @@ function calculate(sample = false) {
   error.value = '';
   saved.value = '';
   evidenceOpen.value = false;
-  const data = {birth_date:sample?'2000-01-01':birth.value,birth_time:sample?'12:00':time.value || null,calendar:'solar'};
+  const data = {
+    birth_date: sample ? '2000-01-01' : birth.value,
+    birth_time: sample ? '12:00' : time.value || null,
+    gender: sample ? null : gender.value,
+    calendar: 'solar',
+  };
   try {
     result.value = {data, sample, chart:calcLocalBaziQuick(data)};
     countEvent(sample ? 'sample':'calculate');
@@ -201,8 +212,8 @@ async function save() {
     const store = await getStudio();
     const data = result.value.data;
     const found = store.appProfiles.find(p => p.calendar === 'solar' && p.birth_date === data.birth_date &&
-      (p.birth_time || null) === data.birth_time && !p.gender && !p.birth_place);
-    const profile = found || await store.saveAppProfile({...data,gender:null,relation_tag:'自己',
+      (p.birth_time || null) === data.birth_time && (p.gender || null) === data.gender && !p.birth_place);
+    const profile = found || await store.saveAppProfile({...data,relation_tag:'自己',
       name: result.value.sample?'示例命盘':t('我的命盘','我的命盤','My chart'),is_primary:store.appProfiles.length===0});
     await store.activateAppProfile(profile.id);
     saved.value = profile.id;
@@ -241,7 +252,10 @@ async function save() {
       <div v-else class="plate fact" :data-element="objective">
         <CelestialMotion v-if="rich" class="cover-sky" />
         <template v-if="result">
-          <div class="stamp">{{ result.sample?t('示例','示例','Example'):t('公历','公曆','Gregorian') }} &nbsp; {{ result.chart.solar }} {{ result.data.birth_time }}</div>
+          <div class="stamp">
+            <span>{{ result.sample?t('示例','示例','Example'):t('公历','公曆','Gregorian') }} &nbsp; {{ result.chart.solar }} {{ result.data.birth_time }}</span>
+            <span v-if="result.data.gender" class="stamp-gender">{{ genderOptions.find(option => option.value === result.data.gender)?.label }}</span>
+          </div>
           <div class="pillars">
             <section v-for="(k,n) in names" :key="k" :style="{'--delay':n*55+'ms'}" :class="{focus:n===2}">
               <small>{{ labels[i][n] }}</small>
@@ -264,6 +278,20 @@ async function save() {
             <div>
               <label for="birthTime">{{ t('出生时间','出生時間','Time') }} <small>{{ t('选填','選填','Optional') }}</small></label>
               <MomentField id="birthTime" v-model="time" time :label="t('出生时间','出生時間','Time')" :language="code" :zone="t('北京时间','北京時間','UTC+8')" />
+            </div>
+            <div class="gender-field" role="group" aria-labelledby="gender-label">
+              <div class="gender-caption">
+                <span id="gender-label">{{ t('性别','性別','Gender') }}</span>
+                <small>{{ t('选填','選填','Optional') }}</small>
+              </div>
+              <div class="gender-options">
+                <button v-for="option in genderOptions" :key="option.value" type="button"
+                  :aria-pressed="gender === option.value"
+                  @click="gender = gender === option.value ? null : option.value">
+                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="m3 8 3.5 3.5L13 5"/></svg>
+                  {{ option.label }}
+                </button>
+              </div>
             </div>
           </div>
           <button class="primary calculate" @pointermove="move" @pointerleave="release" @pointercancel="release" type="submit">

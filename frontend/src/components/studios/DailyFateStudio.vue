@@ -477,6 +477,14 @@ watch(selectedDate, (d) => {
   showScoreDetail.value = false;
 });
 
+// The first daily request can fail while the service is waking up. Retry
+// only the failed view after bootstrap succeeds, keeping a working day intact.
+watch(() => store.backendReady, ready => {
+  if (!ready || store.activeView !== 'daily' || !dailyError.value) return;
+  if (activeSystemTab.value === 'weekly') loadWeekly();
+  else loadDaily();
+}, { flush: 'post' });
+
 watch([profileKey, () => store.activeView], ([key, view], [oldKey]) => {
   ++fetchSeq;
   ++weeklySeq;

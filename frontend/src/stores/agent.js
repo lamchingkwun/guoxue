@@ -1,5 +1,5 @@
 import { deviceOnly, workspaceKey, isStaticPagesWithoutBackend, getApiBase } from '../utils/api.js';
-import { localDate, randomId, readSetting, writeSetting, countEvent } from '../utils/preferences.js';
+import { localDate, randomId, readSetting, writeSetting, countEvent, motionPreference, MOTION_PREFERENCE } from '../utils/preferences.js';
 import { profileSummary, weeklyReport, localReport, listBookmarks, safeChats, validateBackup, mergeRecoverySnapshot, missingSnapshotRecords } from '../engine/records.js';
 import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
@@ -34,22 +34,8 @@ const STORAGE_KEY_ONBOARD = 'suanmin_onboarding_done_v2';
 const STORAGE_KEY_THEME = 'suanmin_theme_v1';
 const STORAGE_KEY_VAULT = workspaceKey('suanmin_vault_v1');
 const STORAGE_KEY_GUIDE_COLLAPSED = 'suanmin_guide_collapsed_v1';
-const STORAGE_KEY_MOTION = 'suanmin_motion_level_v1';
 const STORAGE_KEY_SOUND = 'suanmin_sound_enabled_v1';
 const STORAGE_KEY_CURSOR_VFX = 'suanmin_cursor_vfx_v1';
-
-function loadInitialMotion() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY_MOTION);
-    if (saved === 'rich' || saved === 'balanced' || saved === 'minimal') return saved;
-  } catch {
-    /* ignore */
-  }
-  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-    return 'minimal';
-  }
-  return (navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4) ? 'minimal' : 'balanced';
-}
 
 function loadInitialSound() {
   try {
@@ -183,7 +169,7 @@ export const useAgentStore = defineStore('agent', () => {
   const sidebarCollapsed = ref(false);
   const theme = ref(loadInitialTheme());
   applyThemeToDom(theme.value);
-  const motionLevel = ref(loadInitialMotion());
+  const motionLevel = ref(motionPreference());
   const soundEnabled = ref(loadInitialSound());
   setSoundEnabled(soundEnabled.value);
   const persona = ref(readSetting(STORAGE_KEY_PERSONA) || 'companion'); // 'companion' | 'scholar' | 'advisor'
@@ -303,13 +289,9 @@ export const useAgentStore = defineStore('agent', () => {
     theme.value = theme.value === 'dark' ? 'light' : 'dark';
   }
 
-  watch(motionLevel, (v) => {
-    try {
-      localStorage.setItem(STORAGE_KEY_MOTION, v);
-      if (typeof document !== 'undefined') document.documentElement.dataset.motion = v;
-    } catch {
-      /* ignore */
-    }
+  watch(motionLevel, (v, previous) => {
+    if (previous !== undefined) writeSetting(MOTION_PREFERENCE, v);
+    if (typeof document !== 'undefined') document.documentElement.dataset.motion = v;
   }, { immediate: true });
 
   watch(soundEnabled, (v) => {
@@ -337,6 +319,8 @@ export const useAgentStore = defineStore('agent', () => {
   const health = ref(null);
   const backendWarming = ref(false);
   const backendReady = ref(false);
+  const connectionFailed = ref(false);
+  let bootPromise = null;
   const citationCache = new Map();
 
   const inspectedCitation = ref(null);
@@ -440,7 +424,33 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
-  async function init() {
+  function init() {
+    if (!bootPromise) bootPromise = bootstrap().finally(() => { bootPromise = null; });
+    return bootPromise;
+  }
+
+  async function loadBootstrap() {
+    // A sleeping service can take longer than the first request. Only retry
+    // a transient failure of this read, never a save or a client error.
+    const timeouts = [12000, 30000];
+    for (const [attempt, timeout] of timeouts.entries()) {
+      try {
+        const response = await fetch('/api/bootstrap', {signal: AbortSignal.timeout(timeout), cache:'no-store'});
+        if (response.ok) {
+          const data = await response.json();
+          return data?.health?.ok ? data : null;
+        }
+        if (![502,503,504].includes(response.status)) return null;
+      } catch (error) {
+        if (error instanceof SyntaxError) return null;
+      }
+      if (!navigator.onLine || attempt + 1 === timeouts.length) break;
+      await new Promise(resolve => setTimeout(resolve, 750));
+    }
+    return null;
+  }
+
+  async function bootstrap() {
     const originalChat = activeChatId.value;
     if (deviceMode) {
       restoreDeviceProfile();
@@ -453,50 +463,32 @@ export const useAgentStore = defineStore('agent', () => {
       }, 2500);
     }
 
-    // 2. Single-round-trip /api/bootstrap replaces 11 separate startup HTTP requests!
-    let bootstrapped = false;
-    let serverRecords = null;
-    try {
-      const r = await fetch('/api/bootstrap', { signal: AbortSignal.timeout(12000) });
-      if (r.ok) {
-        const data = await r.json();
-        if (data?.health) {
-          health.value = data.health;
-          backendReady.value = true;
-          backendWarming.value = false;
-        }
-        if (data?.solar_term) solarTerm.value = data.solar_term;
-        if (Array.isArray(data?.providers)) {
-          providers.value = data.providers;
-          if (!activeProviderId.value) activeProviderId.value = data.defaultProviderId || 'env-default';
-        }
-        if (data?.mock_db) mockDb.value = data.mock_db;
-        if (Array.isArray(data?.moods)) moods.value = data.moods;
-        if (typeof data?.kb_total_docs === 'number' && data.kb_total_docs > 0) kbDocCount.value = data.kb_total_docs;
-        if (Array.isArray(data?.profiles)) appProfiles.value = data.profiles;
-        if (Array.isArray(data?.reports)) savedReports.value = data.reports;
-        if (Array.isArray(data?.bookmarks)) bookmarks.value = data.bookmarks;
-        if (Array.isArray(data?.conversations)) applyRemoteConversations(data.conversations);
-        serverRecords = data;
-        bootstrapped = true;
-      }
-    } catch {
-      /* fallback below */
-    }
-
+    const data = await loadBootstrap();
     clearTimeout(warmTimer);
     backendWarming.value = false;
-    if (!bootstrapped) {
-      storageNotice.value = '未连接应用服务。可以重试，或切到本机模式。';
-      return;
+    connectionFailed.value = !data;
+    backendReady.value = Boolean(data);
+    if (!data) return;
+    health.value = data.health;
+    if (data.solar_term) solarTerm.value = data.solar_term;
+    if (Array.isArray(data.providers)) {
+      providers.value = data.providers;
+      if (!activeProviderId.value) activeProviderId.value = data.defaultProviderId || 'env-default';
     }
+    if (data.mock_db) mockDb.value = data.mock_db;
+    if (Array.isArray(data.moods)) moods.value = data.moods;
+    if (typeof data.kb_total_docs === 'number' && data.kb_total_docs > 0) kbDocCount.value = data.kb_total_docs;
+    if (Array.isArray(data.profiles)) appProfiles.value = data.profiles;
+    if (Array.isArray(data.reports)) savedReports.value = data.reports;
+    if (Array.isArray(data.bookmarks)) bookmarks.value = data.bookmarks;
+    if (Array.isArray(data.conversations)) applyRemoteConversations(data.conversations);
     // Bootstrap sends the most recent 30 conversations. Use a full snapshot
     // before treating an older conversation as missing from the service.
     const groups = ['profiles', 'reports', 'moods'];
-    if (serverRecords.conversations?.length < 30) groups.push('conversations');
+    if (data.conversations?.length < 30) groups.push('conversations');
     const cached = loadCachedVaultHydration();
-    recoveryAvailable.value = missingSnapshotRecords(cached, serverRecords, groups);
-    if (serverRecords.profiles?.length) writeRecoverySnapshot({profiles: serverRecords.profiles});
+    recoveryAvailable.value = missingSnapshotRecords(cached, data, groups);
+    if (data.profiles?.length) writeRecoverySnapshot({profiles: data.profiles});
     if (!cached || recoveryAvailable.value) void persistVaultSnapshot();
 
     if (activeChatId.value !== originalChat && activeView.value === 'chat') return;
@@ -1880,6 +1872,7 @@ export const useAgentStore = defineStore('agent', () => {
     health,
     backendWarming,
     backendReady,
+    connectionFailed,
     inspectedCitation,
     activeDbDrawer,
     showSettingsModal,

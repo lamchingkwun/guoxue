@@ -7,27 +7,33 @@ import { adviceTopics, advicePrompt, adviceAnswer, adviceBody, offlineAdvice } f
 
 export const DIRECT_LLM_STORAGE_KEY = 'suanmin_direct_llm_v1';
 
+export function hasSavedModel() {
+  try {
+    return Boolean(sessionStorage.getItem(DIRECT_LLM_STORAGE_KEY) || localStorage.getItem(DIRECT_LLM_STORAGE_KEY));
+  } catch { return false; }
+}
+
 export const DIRECT_LLM_PRESETS = {
   deepseek: {
-    label: 'DeepSeek 官方',
+    label: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/v1',
     model: 'deepseek-chat',
     needsKey: true,
   },
   ollama: {
-    label: '本地 Ollama',
+    label: 'Ollama',
     baseUrl: 'http://localhost:11434/v1',
     model: 'qwen2.5:14b',
     needsKey: false,
   },
   openai: {
-    label: 'OpenAI 兼容接口',
+    label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     needsKey: true,
   },
   custom: {
-    label: '自定义 OpenAI 兼容端点',
+    label: '自定义',
     baseUrl: '',
     model: '',
     needsKey: false,

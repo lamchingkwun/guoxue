@@ -10,12 +10,19 @@ test('partial answer, retry, cancellation and no-key persistence', async ({page}
   await page.goto('/#chat');
   await page.getByRole('button',{name:'模型设置',exact:true}).click();
   const settings = page.getByRole('dialog',{name:'偏好与模型设置'});
-  await settings.getByRole('switch',{name:'浏览器直连 AI'}).click();
+  await settings.getByRole('button',{name:'配置自己的模型'}).click();
+  await settings.getByRole('button',{name:'自定义',exact:true}).click();
   await page.getByLabel('模型地址').fill(mockBase);
-  await page.getByLabel('直连密钥').fill('fixture');
+  await page.getByLabel('API Key',{exact:true}).fill('fixture');
   await page.getByLabel('模型名称').fill('offline-test');
-  await page.getByRole('button',{name:'保存直连配置'}).click();
-  await expect(page.getByText('直连已启用')).toBeVisible();
+  await page.getByRole('button',{name:'保存并启用'}).click();
+  await expect(page.getByText('已启用自己的模型')).toBeVisible();
+  const useOwn = settings.getByRole('switch',{name:'使用自己的模型'});
+  await expect(useOwn).toHaveAttribute('aria-checked','true');
+  await useOwn.click();
+  await expect(useOwn).toHaveAttribute('aria-checked','false');
+  await useOwn.click();
+  await expect(useOwn).toHaveAttribute('aria-checked','true');
   await page.getByRole('button',{name:'关闭设置'}).click();
   const chunk = text => 'data: '+JSON.stringify({choices:[{delta:{content:text}}]})+'\n\n';
   const send = async q=>{
@@ -42,7 +49,7 @@ test('partial answer, retry, cancellation and no-key persistence', async ({page}
   await expect(page.getByText('已手动停止')).toBeVisible();
   expect(await page.evaluate(()=>JSON.stringify(localStorage).includes('fixture'))).toBe(false);
   await page.getByRole('button',{name:'模型设置',exact:true}).click();
-  await page.getByRole('button',{name:'清除直连配置与密钥'}).click();
+  await page.getByRole('button',{name:'清除配置与密钥'}).click();
   expect(await page.evaluate(()=>sessionStorage.getItem('suanmin_direct_llm_v1'))).toBeNull();
   expect(errors).toEqual([]);
 });

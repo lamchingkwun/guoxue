@@ -99,10 +99,27 @@ function goHome() {
   if (busy.value) store.stopGeneration();
   location.hash = 'start';
 }
-function retrySync() {
-  store.storageNotice = '';
-  if (!store.backendReady) store.init();
-  else store.syncConversationToBackend(activeChat.value);
+const retrying = ref(false);
+const connectionDismissed = ref(false);
+const showConnectionError = computed(() => store.connectionFailed && !connectionDismissed.value);
+watch(() => store.connectionFailed, () => { connectionDismissed.value = false; });
+async function retrySync() {
+  if (retrying.value || store.deviceMode) return;
+  retrying.value = true;
+  try {
+    if (store.connectionFailed || !store.backendReady) await store.init();
+    else {
+      store.storageNotice = '';
+      await store.syncConversationToBackend(activeChat.value);
+    }
+  } finally { retrying.value = false; }
+}
+function reconnect() {
+  if (store.connectionFailed) retrySync();
+}
+function dismissNotice() {
+  if (showConnectionError.value) connectionDismissed.value = true;
+  else store.storageNotice = '';
 }
 const draftInput = ref(store.pendingDraft || '');
 store.pendingDraft = '';
@@ -420,12 +437,15 @@ onMounted(() => {
     /* ignore */
   }
   window.addEventListener('keydown', onGlobalAdminKey);
+  window.addEventListener('online', reconnect);
+  if (navigator.onLine) reconnect();
   window.addEventListener('resize', onViewportResize, { passive: true });
 });
 
 onBeforeUnmount(() => {
   cleanupLanguage?.();
   window.removeEventListener('keydown', onGlobalAdminKey);
+  window.removeEventListener('online', reconnect);
   window.removeEventListener('resize', onViewportResize);
 });
 
@@ -1064,14 +1084,14 @@ function onDrawerLinkClick(e) {
             v-if="isDirectAiActive"
             type="button"
             class="theme-toggle-btn sound-on"
-            title="浏览器直连模型，点击修改配置"
+            title="配置自己的模型"
             @click="showSettingsModal = true"
           >
-            <span>⚡ 浏览器直连</span>
+            <span>自选模型</span>
           </button>
-          <span v-else-if="backendWarming" class="warming-pill" role="status">
+          <span v-else-if="backendWarming && !showConnectionError" class="warming-pill" role="status">
             <span class="wp-dot" />
-            <span>星象引擎同步中…</span>
+            <span>连接中…</span>
           </span>
           <button
             type="button"
@@ -1149,11 +1169,22 @@ function onDrawerLinkClick(e) {
         </div>
       </header>
 
-      <div v-if="store.storageNotice" class="pages-backend-banner" role="status">
-        <span>{{ store.storageNotice }}</span>
-        <button class="btn-outline sm" @click="retrySync" v-if="!store.deviceMode">重试</button>
-        <button class="btn-outline sm" @click="showSettingsModal=true">设置</button>
-        <button class="btn-outline sm" @click="store.storageNotice=''">关闭</button>
+      <div v-if="showConnectionError || store.storageNotice" class="pages-backend-banner">
+        <span class="service-status" role="status">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path v-if="showConnectionError" d="M3 3l18 18M2 8q1.5-1.3 3.3-2M10 5a16 16 0 0 1 12 3M5.5 12a10 10 0 0 1 4-1.8M15 10.4q2 .5 3.5 1.6M9 16q3-2 6 0M12 20h.01"/>
+            <path v-else d="M12 7v6m0 4h.01M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z"/>
+          </svg>
+          <span v-if="showConnectionError">{{ retrying ? '正在重新连接…' : '服务暂未连接' }}</span>
+          <span v-else>{{ store.storageNotice }}</span>
+        </span>
+        <div class="notice-actions">
+          <button v-if="!store.deviceMode" type="button" :disabled="retrying" @click="retrySync">重试</button>
+          <button type="button" @click="showSettingsModal=true">设置</button>
+          <button type="button" class="notice-close" aria-label="关闭" @click="dismissNotice">
+            <svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10m0-10L5 15"/></svg>
+          </button>
+        </div>
       </div>
 
       <div class="content-split" :class="{ 'has-right': rightPanelVisible }">
@@ -1230,7 +1261,7 @@ function onDrawerLinkClick(e) {
 
           <div v-if="activeView === 'chat'" key="chat" class="chat-view-col">
             <div class="chat-mode" role="status">
-              <span>{{ isDirectAiActive ? '将向直连模型发送问题、排盘摘要和最近对话' : store.deviceMode ? '本机资料检索 · 未连接模型' : '对话会保存至应用服务' }}</span>
+              <span>{{ isDirectAiActive ? '使用自己的模型' : store.deviceMode ? '本机资料检索 · 未连接模型' : '对话会保存至应用服务' }}</span>
               <button type="button" @click="showSettingsModal=true">模型设置</button>
             </div>
             <div ref="chatScrollEl" class="chat-feed">
@@ -3614,16 +3645,40 @@ function onDrawerLinkClick(e) {
 }
 
 .pages-backend-banner {
-  background: var(--amber-100);
-  border-bottom: 1px solid #e7d1a7;
-  color: #6b4a16;
-  padding: 8px 18px;
-  font-size: 12.5px;
+  align-self: center;
+  width: fit-content;
+  max-width: min(680px, calc(100% - 24px));
+  margin: 10px 0 0;
+  padding: 2px 4px 2px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 13px;
+  color: var(--ink-700);
+  box-shadow: 0 3px 12px #071c260a;
+  font-size: 13px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 16px;
+  flex-shrink: 0;
+}
+.service-status,.notice-actions,.notice-actions button { display:flex;align-items:center; }
+.service-status { min-width:0;gap:8px;line-height:1.5;overflow-wrap:anywhere; }
+.service-status svg { flex:none;color:var(--amber-700); }
+.notice-actions { flex:none;gap:2px; }
+.notice-actions button {
+  min-width:36px;min-height:36px;padding:0 10px;justify-content:center;
+  background:none;border:none;border-radius:9px;font:inherit;cursor:pointer;color:var(--ink-700);
+}
+.notice-actions button:first-child { color:var(--jade-700);font-weight:600;background:var(--bg-subtle); }
+.notice-actions button:hover:not(:disabled) { background:var(--bg-hover);color:var(--ink-900); }
+.notice-actions button:focus-visible { outline:2px solid var(--jade-700);outline-offset:-2px; }
+.notice-actions button:disabled { opacity:.6;cursor:wait; }
+.notice-actions .notice-close { color:var(--ink-500);padding:0; }
+@media(max-width:600px) {
+  .pages-backend-banner { gap:6px;font-size:13px;padding-left:10px; }
+  .notice-actions button { min-width:44px;min-height:44px;padding:0 7px; }
+  .service-status { gap:5px; }
+  .warming-pill span:last-child { display:none; }
 }
 
 .right-panel-scrim,

@@ -10,6 +10,18 @@ export function writeSetting(key, value) {
   } catch { return false; }
 }
 
+// The previous version saved its automatic device heuristic as if the user
+// had chosen it. From now on only persist deliberate changes.
+export const MOTION_PREFERENCE = 'suanmin_motion_preference_v2';
+export function motionPreference() {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return 'minimal';
+  }
+  const chosen = readSetting(MOTION_PREFERENCE);
+  if (['rich', 'balanced', 'minimal'].includes(chosen)) return chosen;
+  return readSetting('suanmin_motion_level_v1') === 'minimal' ? 'minimal' : 'rich';
+}
+
 export function localDate(date = new Date()) {
   const n = date.getTime() - date.getTimezoneOffset() * 60000;
   return new Date(n).toISOString().slice(0, 10);
