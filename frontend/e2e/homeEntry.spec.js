@@ -162,6 +162,29 @@ test('old automatic standard becomes rich, reduced motion still wins',async ({pa
   await expect(page.locator('.cover-sky')).toHaveCount(0);
 });
 
+test('built-in model shows its name without sharing settings with the personal editor',async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/api/bootstrap', async route=>{
+    const response = await route.fetch();
+    const data = await response.json();
+    data.providers = [{id:'env-default', model:'fixture-model'}];
+    data.health.model = 'fixture-model';
+    await route.fulfill({response, json:data});
+  });
+  await page.goto('/#chat');
+  await button(page,'模型设置').click();
+  const dialog=page.getByRole('dialog',{name:'偏好与模型设置'});
+  const model=dialog.getByText('fixture-model',{exact:true});
+  await expect(model).toBeInViewport();
+  await expect(dialog.getByLabel('模型地址')).toHaveCount(0);
+  await expect(dialog.getByLabel('API Key',{exact:true})).toHaveCount(0);
+  await button(dialog,'配置自己的模型').click();
+  await expect(dialog.getByLabel('模型名称')).not.toHaveValue('fixture-model');
+  await expect(dialog.getByLabel('API Key',{exact:true})).toHaveValue('');
+  await button(dialog,'配置自己的模型').click();
+  await expect(model).toBeVisible();
+});
+
 test('private model editor exposes fields and keeps draft settings separate until save',async ({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.addInitScript(()=>localStorage.setItem('suanmin_device_only','1'));

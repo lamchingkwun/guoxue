@@ -236,6 +236,12 @@ class Settings:
             object.__setattr__(self, "llm_timeout_seconds", min(self.llm_timeout_seconds, self.turn_hard_timeout_seconds))
             object.__setattr__(self, "trace_include_content", False)
 
+    @property
+    def display_model(self) -> str:
+        if self.public and not self.llm_api_key:
+            return "offline"
+        return self.llm_model
+
 
 class ProviderStore:
     """Server-side provider registry; api_key is never returned to clients."""
@@ -281,6 +287,12 @@ class ProviderStore:
                 temp_path.unlink(missing_ok=True)
 
     def list_public(self) -> list[dict[str, Any]]:
+        if self._settings.public:
+            # A client selects by ID. Only the server resolves connection details.
+            return [
+                {"id": "env-default", "model": self._settings.display_model},
+                *({"id": p["id"], "model": p.get("model", "")} for p in self._load_raw()),
+            ]
         if self._settings.llm_source == "codex":
             default_label = f"Codex 继承 ({self._settings.llm_model})"
         elif self._settings.llm_api_key:
@@ -291,7 +303,6 @@ class ProviderStore:
         default_entry = {
             "id": "env-default",
             "label": default_label,
-            "baseUrl": "" if self._settings.public else self._settings.llm_base_url,
             "model": self._settings.llm_model,
             "wireApi": self._settings.llm_wire_api,
             "source": self._settings.llm_source,
@@ -302,7 +313,7 @@ class ProviderStore:
             {
                 "id": p["id"],
                 "label": p.get("label") or p["id"],
-                "baseUrl": "" if self._settings.public else p.get("baseUrl", ""),
+                "baseUrl": p.get("baseUrl", ""),
                 "model": p.get("model", ""),
                 "wireApi": p.get("wireApi", "chat"),
                 "source": "custom",
@@ -360,6 +371,8 @@ class ProviderStore:
         }
         new_items = [x for x in items if x.get("id") != pid] + [record]
         self._save_raw(new_items)
+        if self._settings.public:
+            return {"id": pid, "model": model}
         return {
             "id": pid,
             "label": label,

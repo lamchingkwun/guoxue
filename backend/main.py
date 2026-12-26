@@ -276,16 +276,20 @@ def _check_storage() -> dict[str, int]:
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     counts = _check_storage()
-    return {
+    result = {
         "ok": True,
-        "model": settings.llm_model,
-        "llm_source": settings.llm_source,
-        "wire_api": settings.llm_wire_api,
-        "online_llm_configured": bool(settings.llm_api_key),
+        "model": settings.display_model,
         "sync_enabled": settings.sync_enabled,
         "knowledge_chunks": kb.cached_stats(),
         "mock_db_counts": counts,
     }
+    if not settings.public:
+        result.update(
+            llm_source=settings.llm_source,
+            wire_api=settings.llm_wire_api,
+            online_llm_configured=bool(settings.llm_api_key),
+        )
+    return result
 
 
 @app.get("/api/ready")

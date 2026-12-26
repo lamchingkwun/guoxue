@@ -380,6 +380,7 @@ label('清除浏览器中的记录', '清除瀏覽器記錄', 'Clear browser rec
 label('仅在此设备保存', '僅在此裝置儲存', 'Save only on this device');
 label('切换模式会重新加载，已有档案分开保存。开启后不自动连接应用服务，直连模型仍按下方设置工作。', '切換模式會重新載入，原有檔案分開儲存。開啟後不會自動連接應用服務，模型直連仍依下方設定運作。', 'Switching modes reloads the page. Each mode keeps separate profiles. Device mode stops automatic service connections. Direct model settings still apply.');
 label('配置自己的模型', '設定自己的模型', 'Configure your own model');
+label('默认模型', '預設模型', 'Default model');
 label('使用自己的模型', '使用自己的模型', 'Use your own model');
 label('自选模型', '自選模型', 'My model');
 label('自定义', '自訂', 'Custom');

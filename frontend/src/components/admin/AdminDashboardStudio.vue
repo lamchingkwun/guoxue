@@ -691,11 +691,11 @@ onMounted(() => {
           <div class="prov-grid">
             <article v-for="p in providers" :key="p.id" class="prov-card">
               <div class="pv-top">
-                <strong>{{ p.label || p.id }}</strong>
-                <span class="st-tag jade">{{ p.wireApi || 'chat' }}</span>
+                <strong>{{ p.label || p.model }}</strong>
+                <span v-if="p.wireApi" class="st-tag jade">{{ p.wireApi }}</span>
               </div>
-              <div class="pv-meta">模型：<code>{{ p.model }}</code></div>
-              <div class="pv-meta">接口：<code>{{ p.baseUrl }}</code></div>
+              <div v-if="p.label && p.label !== p.model" class="pv-meta">模型：<code>{{ p.model }}</code></div>
+              <div v-if="p.baseUrl" class="pv-meta">接口：<code>{{ p.baseUrl }}</code></div>
               <div class="pv-foot">
                 <button type="button" class="btn-outline sm" @click="onTestProvider(p.id)">测试连通与延迟</button>
                 <button

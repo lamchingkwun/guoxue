@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { translateUI } from '../../utils/language.js';
 import { changeAppearance } from '../../utils/appearance.js';
@@ -44,6 +44,11 @@ const directForm = ref({ ...directLlmConfig.value });
 const directSavedTip = ref('');
 const editingModel = ref(false);
 const savedModel = ref(hasSavedModel());
+const defaultModel = computed(() => {
+  if (isDirectAiActive.value || providers.value.length !== 1 || store.health?.online_llm_configured === false) return '';
+  const name = providers.value[0].model;
+  return name === 'offline' ? '' : name;
+});
 const testing = ref(false);
 let testSequence = 0;
 
@@ -126,6 +131,10 @@ function toggleStorage() {
         <a href="./privacy/" target="_blank" rel="noopener">数据与隐私</a>
       </div>
       <div ref="modelEditor" class="field-group direct-ai-card" :class="{ active: editingModel }">
+        <div v-if="defaultModel && !editingModel" class="default-model">
+          <span>{{ translateUI('默认模型') }}</span>
+          <strong dir="auto">{{ defaultModel }}</strong>
+        </div>
         <div class="dac-head">
           <button type="button" class="model-entry" :aria-expanded="editingModel"
             :aria-controls="editingModel ? 'own-model-form' : undefined" @click="toggleModelEditor">
@@ -190,13 +199,14 @@ function toggleStorage() {
             type="button"
             class="pref-option-card"
             :class="{ active: activeProviderId === p.id }"
+            :aria-pressed="activeProviderId === p.id"
             @click="activeProviderId = p.id"
           >
             <div class="poc-top">
               <strong>{{ p.label || p.model }}</strong>
               <span v-if="activeProviderId === p.id" class="poc-check">当前选用</span>
             </div>
-            <span class="poc-sub">模型引擎：{{ p.model }}</span>
+            <span v-if="p.label && p.label !== p.model" class="poc-sub">{{ p.model }}</span>
           </button>
         </div>
       </div>
@@ -442,12 +452,23 @@ function toggleStorage() {
   padding-bottom: 14px;
 }
 
+.default-model,
 .dac-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
+
+.default-model {
+  min-height: 42px;
+  margin-bottom: -6px;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 13px;
+  color: var(--ink-700);
+}
+.default-model span { flex-shrink: 0; }
+.default-model strong { color: var(--jade-700); overflow-wrap: anywhere; text-align: end; }
 
 .model-entry,.model-forget{display:flex;align-items:center;border:0;background:none;cursor:pointer;padding:0;color:var(--ink-700)}
 .model-entry{flex:1;gap:10px;min-height:44px;font:600 14px var(--font-sans);text-align:left;color:var(--ink-900)}

@@ -49,12 +49,38 @@ def test_share_contains_only_public_enums_and_can_be_revoked():
     assert other.get(path).status_code == 404
 
 
+def test_public_model_metadata_is_name_only(monkeypatch, tmp_path):
+    settings = replace(
+        main.settings, public=True, offline=False, providers_file=tmp_path / "providers.json",
+        llm_base_url="https://example.invalid/private", llm_api_key="fixture-private-key",
+        llm_model="fixture-model", llm_source="env",
+    )
+    store = ProviderStore(settings)
+    monkeypatch.setattr(main, "settings", settings)
+    monkeypatch.setattr(main, "provider_store", store)
+    client = visitor("model-display")
+    expected = [{"id": "env-default", "model": settings.llm_model}]
+    for path in ("/api/bootstrap", "/api/settings", "/api/health"):
+        response = client.get(path)
+        assert response.is_success
+        assert settings.llm_base_url not in response.text and settings.llm_api_key not in response.text
+        body = response.json()
+        if path != "/api/health":
+            assert body["providers"] == expected
+        if path != "/api/settings":
+            health = body.get("health", body)
+            assert health["model"] == settings.llm_model
+            assert not {"wire_api", "llm_source", "online_llm_configured"} & health.keys()
+    raw = store.get_raw("env-default")
+    assert raw["baseUrl"] == settings.llm_base_url and raw["apiKey"] == settings.llm_api_key
+
+
 def test_public_provider_listing_hides_custom_endpoints_and_preserves_damaged_file(tmp_path):
     path = tmp_path / "providers.json"
     store = ProviderStore(replace(main.settings, offline=False, public=True, providers_file=path))
     provider = {"id": "local", "label": "model", "baseUrl": "https://example.invalid/private", "model": "test"}
-    store.upsert(provider)
-    assert store.list_public()[1]["baseUrl"] == ""
+    assert store.upsert(provider) == {"id": "local", "model": "test"}
+    assert store.list_public()[1] == {"id": "local", "model": "test"}
     path.write_text("incomplete", encoding="utf-8")
     assert len(store.list_public()) == 1
     with pytest.raises(ValueError):

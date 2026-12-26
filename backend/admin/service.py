@@ -308,7 +308,6 @@ class AdminAnalyticsService:
                 "is_cloud": settings.public,
                 "llm_source": settings.llm_source,
                 "llm_model": settings.llm_model,
-                "llm_base_url": settings.llm_base_url,
                 "llm_max_tokens": settings.llm_max_tokens,
                 "llm_timeout_seconds": settings.llm_timeout_seconds,
                 "provider_count": len(provider_store.list_public()) if provider_store else 0,
