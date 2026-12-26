@@ -10,6 +10,11 @@ const props = defineProps({
   adminToken: { type: String, default: '' },
 });
 
+const emit=defineEmits(['open-chat']);
+function discussChunk(c) {
+  const source={...c,source:currentDoc.value.source,system:activeSystem.value,source_file:currentDoc.value.filename,excerpt:c.excerpt.slice(0,2400)};
+  emit('open-chat','这段话用白话怎么理解？',{title:c.book+' · '+c.chapter,facts:[c.book+' · '+c.chapter+' · '+(source.source?.edition || '版本未注明')],sources:[source],task:'依据 K1 解释原段，区分整理稿和古籍原文。'});
+}
 const store = useAgentStore();
 const { motionLevel } = storeToRefs(store);
 
@@ -716,7 +721,7 @@ onMounted(async () => {
                     :class="{ active: editorTab === 'chunks' }"
                     @click="editorTab = 'chunks'"
                   >
-                    切片一览 ({{ currentDoc.chunk_count }})
+                    分段阅读 ({{ currentDoc.chunk_count }})
                   </button>
                 </div>
 
@@ -804,6 +809,7 @@ onMounted(async () => {
                     <span class="chunk-book">{{ ck.book }}</span>
                     <span class="chunk-chap">{{ ck.chapter }}</span>
                   </div>
+                  <button v-if="!editable" type="button" class="btn-outline sm" @click="discussChunk(ck)">解读此段</button>
                   <div class="chunk-excerpt md-body kb-md-wide" v-html="renderMarkdown(ck.excerpt)" />
                 </article>
               </div>

@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from backend.ontology.guardrails import detect_unsupported_system
-from backend.llm.dialogue import BIRTH_HELP, CAPABILITY, refers_to_reading
+from backend.llm.dialogue import BIRTH_HELP, CAPABILITY, declines_chart, refers_to_reading
 from backend.tools.bazi_tool import lunar_to_solar
 from backend.tools.divination_tool import ORACLE_CARDS, resolve_meihua
 from backend.tools.tarot_tool import THREE_CARD_SPREADS
@@ -609,6 +609,9 @@ def parse_user_request(text: str, session: SessionState) -> ParsedRequest:
     if _CHITCHAT_RE.match(raw) or CAPABILITY.fullmatch(re.sub(r"\s+", "", raw)):
         req.intents = [TaskIntent.CHITCHAT]
         return req
+
+    if declines_chart(raw):
+        return ParsedRequest(raw_text=raw, intents=[TaskIntent.DIALOGUE])
 
     # Intent classification via comprehensive domain signals
     wants_bazi = bool(re.search(rf"({_BAZI_TERMS})", raw))

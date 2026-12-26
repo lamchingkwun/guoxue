@@ -1,4 +1,5 @@
 <script setup>
+import { pillarsText } from '../../engine/chartComparison.js';
 import MomentField from '../common/MomentField.vue';
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
@@ -214,55 +215,26 @@ function jumpToYear(yr) {
   runFortune();
 }
 
-function askAiFortune() {
-  const dyText = activeDayun.value ? `${activeDayun.value.ganzhi}大运` : '';
-  const lnText = bz.value?.liunian?.ganzhi ? `${targetYear.value} ${bz.value.liunian.ganzhi}流年` : `${targetYear.value}流年`;
-  const mText = selectedLiuyue.value ? `${selectedLiuyue.value.label}（${selectedLiuyue.value.ganzhi}月）` : '';
-  const dText = selectedLiuri.value ? `${selectedLiuri.value.date}（${selectedLiuri.value.ganzhi}日）` : targetDate.value;
-  emit(
-    'open-chat',
-    `结合当前会话已核验的本命盘，请帮我用通俗易懂的话深度串联解读 ${dyText}、${lnText}、${mText} 流月与 ${dText} 流日的四维联动走势，并标明典籍出处与可执行建议。`,
-  );
+function focusFortune(level) {
+  const dy=activeDayun.value, ln=bz.value?.liunian, m=selectedLiuyue.value, d=selectedLiuri.value;
+  const facts=[
+    pillarsText(sessionSummary.value?.bazi_summary?.pillars),
+    dy && '大运'+dy.ganzhi+' · '+dy.start_year+'–'+dy.end_year+'年 · '+dy.ten_god+' · '+dy.theme,
+    ln && targetYear.value+'年流年'+ln.ganzhi+' · '+ln.ten_god+' · '+ln.theme,
+    m && m.label+' 流月'+m.ganzhi+' · '+(m.jieqi_name||'')+' '+(m.jieqi_date||''),
+    d && d.date+' 流日'+d.ganzhi+' · '+d.ten_god+' '+d.day_title,
+  ].filter(Boolean);
+  const overall = level === '运势总览';
+  const prompt = overall ? '大运、流年、流月和流日分别怎么看？' : '这段时间的'+level+'和原局有哪些关系？';
+  emit('open-chat',prompt,{
+    title:targetYear.value+' · '+level, facts, keyword:overall?'流年':level,task:'只分析所选时段，说明起止年份和依据。'});
 }
+function askAiFortune(){focusFortune('运势总览')}
+function askAiDayun(){focusFortune('大运')}
+function askAiLiunian(){focusFortune('流年')}
+function askAiLiuyue(){focusFortune('流月')}
+function askAiLiuri(){focusFortune('流日')}
 
-function askAiDayun() {
-  if (!activeDayun.value) return;
-  const dy = activeDayun.value;
-  emit(
-    'open-chat',
-    `结合当前会话已核验的本命盘，请专门深度解读我「${dy.ganzhi}」十年大运（${dy.start_age}–${dy.end_age}岁，${dy.start_year}–${dy.end_year}年，十神：${dy.ten_god}，主题：${dy.theme}）的喜忌格局、核心机遇、潜在风险与这十年的阶段策略，并标明典籍出处。`,
-  );
-}
-
-function askAiLiunian() {
-  if (!bz.value?.liunian) return;
-  const ln = bz.value.liunian;
-  const dyText = activeDayun.value ? `（处于${activeDayun.value.ganzhi}大运内）` : '';
-  emit(
-    'open-chat',
-    `结合当前会话已核验的本命盘，请专门深度解读 ${targetYear.value} 年「${ln.ganzhi}」流年${dyText}（十神：${ln.ten_god}，主题：${ln.theme}）与原局四柱的冲合引动、事业财运感情节奏及按季度提醒，并标明典籍出处。`,
-  );
-}
-
-function askAiLiuyue() {
-  if (!selectedLiuyue.value) return;
-  const m = selectedLiuyue.value;
-  emit(
-    'open-chat',
-    `结合当前会话已核验的本命盘与 ${targetYear.value} ${bz.value?.liunian?.ganzhi || ''}流年，请专门深度解读 ${targetYear.value} 年 ${m.label}「${m.ganzhi}」流月（${m.jieqi_name || '节气'} ${m.jieqi_date || ''} 交令，十神：${m.ten_god}，基调：${m.level_label}）的运势起伏、冲合留意点与本月行动策略，并标明典籍出处。`,
-  );
-}
-
-function askAiLiuri() {
-  if (!selectedLiuri.value) return;
-  const d = selectedLiuri.value;
-  const det = d.detail || {};
-  const extra = [det.zhixing, det.tianshen, det.chong_sha].filter(Boolean).join('、');
-  emit(
-    'open-chat',
-    `结合当前会话已核验的本命盘及 ${targetYear.value} 流年、${selectedLiuyue.value?.ganzhi || ''}流月，请专门深度解读 ${d.date}（农历${d.lunar_day}，流日「${d.ganzhi}」，${d.ten_god}·${d.day_title}${extra ? '，' + extra : ''}）的五行机理、与原局四柱冲合影响及分时段行动建议，并标明典籍出处。`,
-  );
-}
 
 watch([profileKey, () => store.activeView], ([key, view], old) => {
   ++activeReqSeq;

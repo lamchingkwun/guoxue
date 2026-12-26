@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from suanmin import KnowledgeBase, almanac, bazi, search, ziwei
+from suanmin import KnowledgeBase, almanac, bazi, liuyao, search, ziwei
 from suanmin.cli import main
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -38,6 +38,21 @@ raise SystemExit(main(['doctor']))
     report = json.loads(result.stdout)
     assert report["ok"] and report["chunks"] > 0
     assert report["extras"] == {"api": False, "mcp": False}
+
+
+def test_liuyao(capsys):
+    cast = liuyao([6, 7, 7, 7, 7, 7], "甲子")
+    assert cast["title"] == "天风姤 → 乾为天" and cast["moves"] == [1]
+    assert cast["rows"][0]["mark"] == "世" and cast["rows"][3]["mark"] == "应"
+    assert main(["liuyao", "6", "7", "7", "7", "7", "7", "--day", "甲子"]) == 0
+    assert json.loads(capsys.readouterr().out) == cast
+    assert main(["liuyao", "6", "7", "7", "7", "7", "5", "--day", "甲子"]) == 2
+    for invalid in ([6] * 5, [7] * 7, [6.0] * 6, "677777", [9] * 5 + [True]):
+        with pytest.raises(ValueError):
+            liuyao(invalid, "甲子")
+    for day in ("甲丑", "甲", None, "01"):
+        with pytest.raises(ValueError):
+            liuyao([7] * 6, day)
 
 
 def test_calendar_boundaries():
@@ -105,7 +120,11 @@ def test_rest_and_extension():
         assert client.post("/v1/next_term", json={"date": "2026-04-06"}).json()["name"] == "谷雨"
         assert client.post("/v1/bazi", json={"date": "2000-01-01"}).json() == bazi("2000-01-01")
         assert client.post("/v1/search", json={"query": "立春"}).json()["chunks"][0]["system"] == "custom"
+        cast = {"values": [7] * 6, "day": "庚午"}
+        assert client.post("/v1/liuyao", json=cast).json() == liuyao(**cast)
         for name, args in [
+            ("liuyao", {"values": [7] * 6, "day": "乙子"}),
+            ("liuyao", {"values": ["7"] * 6, "day": "甲子"}),
             ("search", {"query": "立春", "kb": "private-directory"}),
             ("ziwei", {"date": "2000-01-01"}),
             ("almanac", {"date": "2026-02-31"}),
@@ -128,10 +147,14 @@ def test_mcp_stdio():
             async with ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                assert {tool.name for tool in tools} == {"bazi", "ziwei", "almanac", "search"}
+                assert {tool.name for tool in tools} == {"bazi", "ziwei", "almanac", "liuyao", "search"}
                 assert all(tool.annotations.readOnlyHint for tool in tools)
                 result = await session.call_tool("bazi", {"date": "2000-01-01"})
                 assert result.structuredContent == bazi("2000-01-01")
+                cast = {"values": [7, 8, 9, 6, 8, 6], "day": "乙亥"}
+                reply = await session.call_tool("liuyao", cast)
+                assert reply.structuredContent == liuyao(**cast)
+                assert (await session.call_tool("liuyao", {**cast, "day": "甲丑"})).isError
                 custom = await session.call_tool("search", {"query": "立春"})
                 assert custom.structuredContent["chunks"][0]["system"] == "custom"
                 invalid = await session.call_tool("search", {"query": "立春", "kb": "private-directory"})

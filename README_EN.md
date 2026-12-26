@@ -38,7 +38,7 @@ A self-hosted toolkit for BaZi, Zi Wei Dou Shu and Western astrology<br>Offline 
 
 ## Features
 
-Tianshu Pavilion builds three charts from a single birth record. Change the birth time to compare the BaZi hour pillar, the Zi Wei Dou Shu Life Palace and the Western ascendant side by side.
+Tianshu Pavilion builds three charts from a single birth record. If you only know an approximate birth time, select a range to see when the Four Pillars change. Choose a specific time to compare the Zi Wei Dou Shu Life Palace and Western ascendant.
 
 | Workspace | Available tools |
 | --- | --- |
@@ -47,9 +47,12 @@ Tianshu Pavilion builds three charts from a single birth record. Change the birt
 | [Reports](https://lamchingkwun.github.io/guoxue/#report) | Five Element distribution, cycle scores, a monthly heatmap and interpretations by chapter |
 | [Synastry](https://lamchingkwun.github.io/guoxue/#synastry) | Compare two BaZi charts, their elemental balance and a Western synastry chart |
 | [Almanac](https://lamchingkwun.github.io/guoxue/#almanac) | Gregorian and lunar dates, solar terms, traditional daily and hourly guidance, and reminders |
-| [Divination](https://lamchingkwun.github.io/guoxue/#divination) | Three-card tarot spreads, Plum Blossom Numerology and fortune sticks, with a history of past readings |
+| [Divination](https://lamchingkwun.github.io/guoxue/#divination) | Nine tarot spreads, six-line I Ching casts (Liu Yao), Plum Blossom Numerology and fortune sticks |
+| [Journal](https://lamchingkwun.github.io/guoxue/#profile) | Revisit a draw, follow up on a reading or add a reflection. The divination workspace also includes name stroke counts and dream notes |
 | [Library](https://lamchingkwun.github.io/guoxue/#knowledge) | Search Chinese texts on BaZi, calendar customs, astrology and tarot. Follow citations to the relevant sections |
 | [AI chat](https://lamchingkwun.github.io/guoxue/#chat) | Ask follow-up questions about a chart, report or reading. Choose a conversational, source-focused or concise response |
+
+After drawing cards, ask about the second card and expand 查看依据 to see its original position and orientation. The journal keeps the draw and its follow-ups separate from regular chat.
 
 Calendar rules determine the charts and cycle dates. Scores reflect traditional conventions and are intended for cultural study and personal reflection. The [daily reading](https://lamchingkwun.github.io/guoxue/#daily) shows the starting score and the rule behind each adjustment. Parts of the workspace and the reference library are in Chinese.
 
@@ -106,7 +109,7 @@ The [library](docs/knowledge.md) contains 668 searchable passages from 50 Chines
 
 ## Developer interfaces
 
-The offline [`suanmin`](suanmin/) package provides BaZi, Zi Wei Dou Shu, almanac and search functions without a web server. Install it from the repository root with Python 3.10 or later.
+The offline [`suanmin`](suanmin/) package provides BaZi, Zi Wei Dou Shu, almanac, Liu Yao and search functions without a web server. Install it from the repository root with Python 3.10 or later.
 
 ```bash
 python -m pip install .
@@ -114,16 +117,17 @@ suanmin bazi 2024-02-04 --time 16:28
 ```
 
 ```python
-from suanmin import bazi, ziwei
+from suanmin import bazi, liuyao, ziwei
 
 date, time = "2024-02-04", "16:28"
 chart = bazi(date, time)["bazi"]
 print(chart["year"], chart["month"])  # 甲辰 丙寅
 print(ziwei(date, time)["bureau"])    # 土五局
+print(liuyao([6, 7, 7, 7, 7, 7], "甲子")["title"])  # 天风姤 → 乾为天
 ```
 
-- [JavaScript](examples/offline.mjs) provides BaZi, almanac and search functions for Node.js and browser projects.
-- [REST](docs/developers.md#本机-rest) exposes all four Python functions over local HTTP. [MCP](docs/developers.md#mcp-标准输入输出) exposes the same tools to clients that support stdio.
+- [JavaScript](examples/offline.mjs) provides BaZi, almanac, Liu Yao and search functions for Node.js and browser projects.
+- [REST](docs/developers.md#本机-rest) exposes all five Python functions over local HTTP. [MCP](docs/developers.md#mcp-标准输入输出) exposes the same tools to clients that support stdio.
 
 [Developer guide](docs/developers.md) · [Examples](examples/) · [Solar term notebook](examples/calendar.ipynb) · [Custom libraries](docs/developers.md#自定义知识库)
 
@@ -131,7 +135,9 @@ print(ziwei(date, time)["bureau"])    # 土五局
 
 **Device mode** keeps profiles, reports and conversations in the current browser. **Service mode** uses records on the connected server. The two stores remain separate when you switch modes.
 
-Before switching devices or clearing browser data, export an encrypted backup from 个人中心 → 备份与隐私. Even in device mode, remote models may receive your question, recent conversation and relevant chart details. Provider charges may apply.
+Journal entries stay in the browser, separate for each storage mode and service. Before switching devices or clearing browser data, export an encrypted backup including the journal from 个人中心 → 备份与隐私.
+
+Online readings may send the question, relevant chart details or excerpts and the last four exchanges to a model. Personal reflections added later stay out of the request. The optional three-chart reading requests separate interpretations followed by a synthesis, with up to eight requests including corrections. Provider charges may apply.
 
 ## Contributing and credits
 

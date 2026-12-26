@@ -442,12 +442,14 @@ async function removeMood(id) {
 
 function askAiToday() {
   if (!daily.value) return;
-  const p = daily.value.active_profile;
-  const prefix = p && !p.is_demo ? '结合当前会话已核验命盘，' : '';
-  emit(
-    'open-chat',
-    `${prefix}请结合所选日期（${daily.value.date}，流日干支${daily.value.day_ganzhi}，${daily.value.ten_god}·${daily.value.day_title}）的黄历宜忌与典籍调候脉络，帮我做一份温和务实的当日指引与反思建议。`,
-  );
+  const d=daily.value;
+  const a=d.almanac_brief;
+  const detail=scoreDetail.value;
+  const equation=detail?.equation || (detail ? '基础分 '+detail.base : '');
+  const cap=detail && detail.raw!==d.score ? '，按分数上下限调整为 '+d.score : '';
+  emit('open-chat','这天的民俗评分怎么算？安排事情可以参考哪些信息？',{
+    title:d.date+' · 日签',keyword:'十神', facts:[d.date+' 流日'+d.day_ganzhi+' '+d.ten_god+' '+d.day_title,
+      '民俗评分 '+d.score+'。'+equation+cap+'。'+(d.score_factors||[]).join('，'), '宜 '+a.yi.join('、')+'，忌 '+a.ji.join('、')]});
 }
 
 function openDailyShare() {
@@ -1143,7 +1145,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="hero-actions">
-          <button type="button" class="btn-solid" @click="askAiToday">AI 结合占星行运深度解读</button>
+          <button type="button" class="btn-solid" @click="askAiToday">解读今日日签</button>
         </div>
       </section>
 

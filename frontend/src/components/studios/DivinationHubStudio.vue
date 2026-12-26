@@ -12,17 +12,16 @@ import DecryptedText from '../vfx/DecryptedText.vue';
 import SpotlightCard from '../vfx/SpotlightCard.vue';
 import CelestialOrbWebGL from '../vfx/CelestialOrbWebGL.vue';
 import BambooLotShaker from '../vfx/BambooLotShaker.vue';
-import {
-  loadDivinationJournal,
-  appendDivinationEntry,
-  verifyDivinationEntry,
-  deleteDivinationEntry,
-  getSevenDayCallbackCandidate,
-} from '../../utils/divinationJournal.js';
+import { entries, addPage, storageError } from '../../engine/notebook.js';
+import { snapshotFacts } from '../../engine/interpretation.js';
+import { openReading } from '../../composables/useReading.js';
+import ReadingJournal from '../common/ReadingJournal.vue';
+import LiuyaoStage from './LiuyaoStage.vue';
+import ReflectionStage from './ReflectionStage.vue';
 import { burstGoldDust, hapticTap } from '../../utils/vfx/celebrate.js';
 import { playBambooClick, playBronzeBell, playGuqinPluck } from '../../utils/vfx/soundscape.js';
 
-const emit = defineEmits(['open-chat', 'tarot-complete']);
+
 const store = useAgentStore();
 const { motionLevel, theme } = storeToRefs(store);
 const holdOrbEl = ref(null);
@@ -30,30 +29,16 @@ const hexTrioEl = ref(null);
 let shakeTween = null;
 let lastClickStep = -1;
 
-const activeTab = ref('tarot'); // 'tarot' | 'meihua' | 'oracle' | 'journal'
-const journal = ref(loadDivinationJournal());
-const callbackInfo = computed(() => getSevenDayCallbackCandidate(journal.value));
-
-function onVerifyJournal(id, outcome) {
-  journal.value = verifyDivinationEntry(id, outcome);
-  playGuqinPluck(4);
+const activeTab = ref('tarot');
+const activeDraws = new Map();
+function record(reading, title) {
+  const facts = snapshotFacts(reading);
+  activeDraws.set(reading.kind, addPage({kind:reading.kind, title, reading,
+    question:reading.question || '', facts, summary:facts.join(' · ')}));
 }
-
-function onDeleteJournal(id) {
-  if (!window.confirm('删除这条占卜记录？删除后无法恢复。')) return;
-  journal.value = deleteDivinationEntry(id);
-}
-
-function onTarotDone(payload) {
-  const { question, cards, spread } = payload.reading;
-  journal.value = appendDivinationEntry({
-    kind: 'tarot',
-    title: spread,
-    subtitle: '塔罗三牌',
-    question,
-    summary: cards.map(c => c.position + ' · ' + c.name + '（' + c.orientation + '）').join('，'),
-  });
-  emit('tarot-complete', payload);
+async function discuss(kind) {
+  const page = await activeDraws.get(kind);
+  if (page) openReading(kind,page.question || '如何理解这次结果？',{id:page.id,reading:page.reading,title:page.title});
 }
 
 // Meihua Yishu state
@@ -101,13 +86,7 @@ async function runMeihua() {
     if (seq !== mhSeq) return;
     mhResult.value = data;
     if (mhResult.value?.ben_gua) {
-      journal.value = appendDivinationEntry({
-        kind: 'meihua',
-        title: `${mhResult.value.ben_gua.name} → ${mhResult.value.bian_gua?.name || ''}`,
-        subtitle: `梅花易数 · 第 ${mhResult.value.moving_yao} 爻动`,
-        question: mhQuestion.value,
-        summary: `${mhResult.value.ti_yong?.ben?.verdict || ''} → ${mhResult.value.ti_yong?.bian?.verdict || ''}`,
-      });
+      record(meihuaReading(data), data.ben_gua.name+' → '+data.bian_gua.name);
     }
     playGuqinPluck(2);
     hapticTap(16);
@@ -127,17 +106,6 @@ async function runMeihua() {
   } finally {
     if (seq === mhSeq) mhLoading.value = false;
   }
-}
-
-function askAiMeihua() {
-  if (!mhResult.value || store.busy) return;
-  const r = mhResult.value;
-  const q = r.question ? `所问之事：「${r.question}」。` : '';
-  emit(
-    'open-chat',
-    `我刚通过梅花易数（${r.method}）起得一卦：本卦「${r.ben_gua.name}」（上${r.upper_trigram.name}下${r.lower_trigram.name}），互卦「${r.hu_gua.name}」，变卦「${r.bian_gua.name}」，第 ${r.moving_yao} 爻动，体卦${r.ti_yong.ti.trigram}(${r.ti_yong.ti.wuxing})、用卦${r.ti_yong.yong.trigram}(${r.ti_yong.yong.wuxing})，初势「${r.ti_yong.ben.relation}·${r.ti_yong.ben.verdict}」，终局「${r.ti_yong.bian.relation}·${r.ti_yong.bian.verdict}」。${q}请结合卦象解释这件事可以怎么做。`,
-    meihuaReading(r),
-  );
 }
 
 // Book of Answers Press-and-Hold Ritual (with bamboo rattle + GSAP tremor + haptic)
@@ -215,13 +183,8 @@ async function revealOracle() {
     }
   }
   if (oracleCard.value) {
-    journal.value = appendDivinationEntry({
-      kind: 'oracle',
-      title: `第 ${oracleCard.value.card_no} 签 · ${oracleCard.value.theme}`,
-      subtitle: oracleCard.value.source || '国学百签',
-      question: oracleQuestion.value,
-      summary: oracleCard.value.quote || oracleCard.value.hint || '',
-    });
+    const card = oracleCard.value;
+    record(oracleReading(card), '第 '+card.card_no+' 签 · '+card.theme);
   }
   holdProgress.value = 0;
   playBronzeBell();
@@ -250,17 +213,6 @@ function openOracleShare() {
     bullets: [c.hint, `抽签时刻：${c.drawn_at}`],
   };
   showShare.value = true;
-}
-
-function askAiOracle() {
-  if (!oracleCard.value || store.busy) return;
-  const c = oracleCard.value;
-  const q = c.question ? `我心中所问是「${c.question}」，` : '';
-  emit(
-    'open-chat',
-    `${q}刚才在典籍答案之书抽到 ${c.source} 的「${c.quote}」（主题：${c.theme}）。请结合原句解释我可以怎么做。`,
-    oracleReading(c),
-  );
 }
 
 watch([mhMode, mhQuestion, mhNumA, mhNumB, mhText], () => {
@@ -309,12 +261,16 @@ const HOLD_CIRC = 2 * Math.PI * 58;
   <div class="div-page">
     <div class="div-inner">
       <header class="div-head">
-        <div>
-          <h2>灵感占卜</h2>
-        </div>
+        <h2>灵感占卜</h2>
+        <button type="button" class="journal-link" :aria-pressed="activeTab==='journal'" @click="activeTab='journal'">
+          <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 3v18m4-13h5m-5 4h4"/>
+          </svg>
+          命理手记 <span v-if="entries.length">{{entries.length}}</span>
+        </button>
         <div class="hub-tabs" role="group" aria-label="选择占卜方式">
           <button type="button" :aria-pressed="activeTab === 'tarot'" :class="{ active: activeTab === 'tarot' }" @click="activeTab = 'tarot'">
-            塔罗三牌
+            塔罗牌阵
           </button>
           <button type="button" :aria-pressed="activeTab === 'meihua'" :class="{ active: activeTab === 'meihua' }" @click="activeTab = 'meihua'">
             梅花易数<span v-if="store.deviceMode"> · 需连接</span>
@@ -322,73 +278,24 @@ const HOLD_CIRC = 2 * Math.PI * 58;
           <button type="button" :aria-pressed="activeTab === 'oracle'" :class="{ active: activeTab === 'oracle' }" @click="activeTab = 'oracle'">
             典籍抽签<span v-if="store.deviceMode"> · 需连接</span>
           </button>
-          <button type="button" :aria-pressed="activeTab === 'journal'" :class="{ active: activeTab === 'journal' }" @click="activeTab = 'journal'">
-            占卜档案 ({{ journal.length }})
-          </button>
+          <button v-for="(name,key) in {liuyao:'六爻',name:'姓名',dream:'梦境'}" :key="key" type="button" :aria-pressed="activeTab===key" :class="{active:activeTab===key}" @click="activeTab=key">{{name}}</button>
         </div>
       </header>
 
-      <!-- 7-Day / Past-Day Divination Verification Callback Capsule -->
-      <section v-if="callbackInfo && activeTab === 'journal'" class="div-callback-banner">
-        <div class="dcb-text">
-          <span class="dcb-badge">{{ callbackInfo.isSevenDay ? '七日回顾' : '过往起卦回看' }}</span>
-          <span>
-            {{ callbackInfo.entry.dateStr }} 你曾求得「<strong>{{ callbackInfo.entry.title }}</strong>」<template v-if="callbackInfo.entry.question">（所问：{{ callbackInfo.entry.question }}）</template>，如今实际情况如何？
-          </span>
-        </div>
-        <div class="dcb-btns">
-          <button type="button" class="dcb-btn" @click="onVerifyJournal(callbackInfo.entry.id, '高度应验')">高度应验</button>
-          <button type="button" class="dcb-btn" @click="onVerifyJournal(callbackInfo.entry.id, '部分吻合')">部分吻合</button>
-          <button type="button" class="dcb-btn" @click="onVerifyJournal(callbackInfo.entry.id, '另有转机')">另有转机</button>
-        </div>
-      </section>
-
+      <p v-if="storageError" role="alert">{{storageError}}</p>
       <!-- TAB 1: Tarot Draw Stage -->
       <div v-if="activeTab === 'tarot'" class="tarot-embed">
         <TarotDrawStage
           :key="store.selectedId || store.activeChatId"
           :has-chart="Boolean(store.sessionSummary?.has_profile)"
-          @complete="onTarotDone"
+          @drawn="r=>record(r,r.spread)" @complete="discuss('tarot')"
           @cancel="activeTab = 'journal'"
         />
       </div>
 
-      <!-- TAB 4: Persistent Divination History & Verification Journal -->
-      <section v-else-if="activeTab === 'journal'" class="panel-card div-journal-panel">
-        <div class="dj-head">
-          <h3>历史记录</h3>
-          <span>抽牌与起卦记录保存在当前设备</span>
-        </div>
-        <div v-if="!journal.length" class="dj-empty">
-          暂无占卜档案。完成任意一次塔罗抽牌、梅花起卦或摇签后将自动收录于此。
-        </div>
-        <div v-else class="dj-list">
-          <article v-for="entry in journal" :key="entry.id" class="dj-row">
-            <div class="dj-top">
-              <div class="dj-title-wrap">
-                <span class="dj-kind">{{ entry.kind === 'tarot' ? '塔罗' : entry.kind === 'meihua' ? '梅花' : '百签' }}</span>
-                <strong>{{ entry.title }}</strong>
-                <span v-if="entry.subtitle" class="dj-sub">{{ entry.subtitle }}</span>
-              </div>
-              <div class="dj-meta">
-                <span>{{ entry.dateStr }}</span>
-                <button type="button" class="dj-del" :aria-label="'删除记录 ' + entry.title" @click="onDeleteJournal(entry.id)">×</button>
-              </div>
-            </div>
-            <p v-if="entry.question" class="dj-q">所问：{{ entry.question }}</p>
-            <p v-if="entry.summary" class="dj-sum">{{ entry.summary }}</p>
-            <div class="dj-verify-row">
-              <span v-if="entry.verifiedOutcome" class="dj-verified">已复盘：{{ entry.verifiedOutcome }} ✓</span>
-              <template v-else>
-                <span class="dj-vlbl">记录应验：</span>
-                <button type="button" class="dcb-btn" @click="onVerifyJournal(entry.id, '高度应验')">高度应验</button>
-                <button type="button" class="dcb-btn" @click="onVerifyJournal(entry.id, '部分吻合')">部分吻合</button>
-                <button type="button" class="dcb-btn" @click="onVerifyJournal(entry.id, '另有转机')">另有转机</button>
-              </template>
-            </div>
-          </article>
-        </div>
-      </section>
+      <ReadingJournal v-else-if="activeTab === 'journal'" />
+      <LiuyaoStage v-else-if="activeTab === 'liuyao'" />
+      <ReflectionStage v-else-if="['name','dream'].includes(activeTab)" :key="activeTab" :kind="activeTab" />
 
       <section v-else-if="store.deviceMode" class="panel-card service-required">
         <h3>{{ activeTab === 'meihua' ? '梅花易数起卦' : '典籍抽签' }}需要完整服务</h3>
@@ -418,7 +325,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
               <label for="mh-question">问题（可选）</label>
               <input
                 id="mh-question"
-                v-model="mhQuestion"
+                v-model="mhQuestion" maxlength="1000"
                 class="ctrl-input"
                 placeholder="例如：近期是否适合推进新项目合作？"
               />
@@ -499,7 +406,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
           </div>
 
           <div class="action-bar">
-            <button type="button" class="btn-solid" :disabled="store.busy" @click="askAiMeihua">{{ store.busy ? '正在回答上一条问题' : '解读这一卦' }}</button>
+            <button type="button" class="btn-solid"  @click="discuss('meihua')">解读这一卦</button>
           </div>
         </section>
       </div>
@@ -512,7 +419,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
 
         <input
           aria-label="抽签问题（可选）"
-          v-model="oracleQuestion"
+          v-model="oracleQuestion" maxlength="1000"
           class="oracle-input"
           placeholder="可选：写下你此刻想问的问题…"
         />
@@ -625,7 +532,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
             </div>
           </AtroposCard>
           <div class="action-bar" style="justify-content: center">
-            <button type="button" class="btn-solid" :disabled="store.busy" @click="askAiOracle">{{ store.busy ? '正在回答上一条问题' : '解读这支签' }}</button>
+            <button type="button" class="btn-solid"  @click="discuss('oracle')">解读这支签</button>
             <button type="button" class="btn-outline" @click="openOracleShare">生成签文长图</button>
             <button type="button" class="btn-outline" @click="oracleCard = null">再求一签</button>
           </div>
@@ -655,7 +562,7 @@ const HOLD_CIRC = 2 * Math.PI * 58;
 
 .div-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
@@ -668,11 +575,23 @@ const HOLD_CIRC = 2 * Math.PI * 58;
   color: var(--jade-950);
 }
 
-.div-head p {
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--ink-500);
+.journal-link {
+  cursor:pointer;
+  order:3;
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:6px 8px;
+  min-height:42px;
+  font-size:14px;
+  color:var(--jade-700);
+  border:none;
+  background:transparent;
+  border-radius:10px;
 }
+.journal-link:hover,.journal-link[aria-pressed=true] {background:var(--jade-50)}
+.journal-link span {font-variant-numeric:tabular-nums;color:var(--amber-700)}
+.hub-tabs {flex-wrap:wrap;gap:3px}
 
 .hub-tabs {
   display: inline-flex;
@@ -1133,16 +1052,14 @@ const HOLD_CIRC = 2 * Math.PI * 58;
     padding: 12px 12px 88px;
   }
   .div-head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
+    gap: 6px;
   }
   .div-head h2 {
     font-size: 19px;
   }
   .hub-tabs {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
   }
   .hub-tabs button {
@@ -1175,179 +1092,57 @@ const HOLD_CIRC = 2 * Math.PI * 58;
 }
 
 /* Divination Journal & 7-Day Verification Loop */
-.div-callback-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 15px;
-  border-radius: 13px;
-  background: linear-gradient(135deg, rgba(27, 99, 92, 0.14), rgba(207, 169, 98, 0.14));
-  border: 1px solid rgba(207, 169, 98, 0.44);
-}
-
-.dcb-text {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-  color: var(--ink-700);
-}
-
-.dcb-badge {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--jade-900);
-  color: #f3e0ae;
-}
-
-.dcb-btns {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.dcb-btn {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  color: var(--jade-900);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.dcb-btn:hover {
-  border-color: var(--gold-500);
-  background: var(--jade-100);
-}
-
-.div-journal-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.dj-head h3 {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: 16px;
-  color: var(--jade-950);
-}
-
-.dj-head span {
-  font-size: 12px;
-  color: var(--ink-500);
-}
-
-.dj-empty {
-  padding: 28px 16px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--ink-500);
-}
-
-.dj-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.dj-row {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.dj-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.dj-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-
-.dj-kind {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--jade-100);
-  color: var(--jade-900);
-}
-
-.dj-sub {
-  font-size: 11.5px;
-  color: var(--ink-500);
-}
-
-.dj-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11.5px;
-  color: var(--ink-500);
-}
-
-.dj-del {
-  border: none;
-  background: transparent;
-  color: var(--ink-500);
-  font-size: 15px;
-  cursor: pointer;
-}
-
-.dj-q,
-.dj-sum {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--ink-700);
-  line-height: 1.55;
-}
-
-.dj-verify-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding-top: 4px;
-}
-
-.dj-vlbl {
-  font-size: 11.5px;
-  color: var(--ink-500);
-}
-
-.dj-verified {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--jade-700);
-}
-.div-page :is(input,button):focus-visible { outline: 2px solid var(--jade-700); outline-offset: 3px; }
-.service-required h3 { margin: 0 0 14px; }
-.service-required .action-bar { flex-wrap: wrap; }
-.div-page :is(.hub-tabs, .mh-modes, .oracle-mode-seg) button { min-height: 40px; }
 @media (max-width: 600px) {
   .mh-modes, .action-bar, .oracle-mode-seg { flex-wrap: wrap; }
   .mh-modes .mode-pill { flex: 1; min-width: 76px; padding-inline: 4px; }
   .div-inner, .div-inner .field, .div-inner .panel-card { min-width: 0; max-width: 100%; }
   .div-inner :is(input,select) { min-height: 42px; width: 100%; min-width: 0; }
-  .dj-title-wrap, .dj-top { flex-wrap: wrap; overflow-wrap: anywhere; }
+
+}
+.hub-tabs button {min-height:40px}
+@media(max-width:1100px){
+  .hub-tabs{order:4;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));width:100%}
+  .hub-tabs button{padding:5px 3px;line-height:1.35}
+  .hub-tabs button span{display:block;font-size:11px}
+}
+@media(max-width:640px){
+  .hub-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .div-inner{gap:12px}
+}
+.div-inner :deep(:is(.bronze,.reflect) .ctrl-input) {
+  background:var(--bg-surface);
+  padding:11px 13px;
+  border:1px solid var(--border-strong);
+  border-radius:11px;
+  color:var(--ink-900);
+  width:100%;
+  min-width:0;
+  font:inherit;
+  font-size:16px;
+}
+.div-inner :deep(:is(.bronze,.reflect) button) {
+  display:inline-flex;
+  justify-content:center;
+  align-items:center;
+  gap:2px;
+  min-height:44px;
+  padding:9px 18px;
+  border:1px solid var(--border-strong);
+  border-radius:11px;
+  background:var(--bg-surface);
+  color:var(--ink-700);
+  font:500 14px var(--font-sans);
+  cursor:pointer;
+  transition:transform .16s ease,box-shadow .16s ease;
+}
+.div-inner :deep(:is(.bronze,.reflect) .btn-solid) {
+  border-color:transparent;
+  background:var(--selected-bg);
+  color:var(--selected-ink);
+}
+.div-inner :deep(:is(.bronze,.reflect) button:disabled) {opacity:.55;cursor:default}
+@media(prefers-reduced-motion:no-preference){
+  .div-inner :deep(:is(.bronze,.reflect) button:active:not(:disabled)) {transform:scale(.97)}
+  .div-inner :deep(:is(.bronze,.reflect) button:hover:not(:disabled)) {box-shadow:var(--shadow-float)}
 }
 </style>

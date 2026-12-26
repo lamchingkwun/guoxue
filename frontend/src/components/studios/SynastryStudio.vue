@@ -147,10 +147,10 @@ async function runSynastry() {
 function askAiSynastry() {
   if (!result.value) return;
   const r = result.value;
-  emit(
-    'open-chat',
-    `请帮我深度解读「${r.person_a.name}」（${r.person_a.solar}，四柱 ${r.person_a.bazi.year} ${r.person_a.bazi.month} ${r.person_a.bazi.day}，太阳${r.person_a.astro_summary.sun_sign}）与「${r.person_b.name}」（${r.person_b.solar}，四柱 ${r.person_b.bazi.year} ${r.person_b.bazi.month} ${r.person_b.bazi.day}，太阳${r.person_b.astro_summary.sun_sign}）在「${r.relation_label}」场景下的八字合参与西洋占星比较盘互动，给出理性温和的相处与沟通建议。`,
-  );
+  const facts = [r.person_a,r.person_b].map((p,i)=>(i?'乙方':'甲方')+' · '+Object.values(p.bazi).filter(Boolean).join(' ')+'，太阳'+p.astro_summary.sun_sign+'，月亮'+p.astro_summary.moon_sign);
+  facts.push(...r.bazi_highlights.map(h=>h.title+' · '+h.detail),
+    ...[...r.astro_harmony_aspects,...r.astro_tension_aspects].slice(0,6).map(a=>'甲方'+a.planet_a+' '+a.aspect+' 乙方'+a.planet_b));
+  emit('open-chat','从'+r.relation_label+'的角度，双方有哪些可以磨合的地方？',{title:'双人合盘 · '+r.relation_label, facts});
 }
 
 function openShare() {

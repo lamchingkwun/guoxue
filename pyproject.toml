@@ -36,8 +36,10 @@ include = [
   "/backend/tools/legacy_zhanshi/almanac.py",
   "/backend/tools/vendor/lunar_python/**/*.py",
   "/frontend/public/kb-index.json",
+  "/frontend/src/engine/hexagrams.json",
 ]
 
 [tool.hatch.build.targets.wheel.sources]
 "backend/tools" = "suanmin/_tools"
 "frontend/public" = "suanmin/data"
+"frontend/src/engine" = "suanmin/data"

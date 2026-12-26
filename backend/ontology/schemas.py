@@ -232,6 +232,8 @@ class TurnResponse(BaseModel):
     run_mode: RunMode
     reply: str
     conversational: bool = False
+    has_local_answer: bool = False
+    chat_fallback: Literal["offline", "timeout", "empty", "unavailable", "invalid"] | None = None
     advice_topics: list[str] = Field(default_factory=list)
     blocked: bool = False
     block_reason: str | None = None

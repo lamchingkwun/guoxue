@@ -1,5 +1,6 @@
 // Source entry for Node ESM and browser bundlers. No Vue, storage or network initialization.
 import { calcLocalAlmanac, calcLocalBaziQuick } from './engine/localBaziEngine.js';
+export { resolveLines as liuyao } from './engine/liuyao.js';
 export { createSearch } from './engine/localKbEngine.js';
 
 function validate(date, time, lunar) {

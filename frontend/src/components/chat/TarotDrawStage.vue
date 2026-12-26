@@ -6,9 +6,8 @@ import { useAgentStore } from '../../stores/agent.js';
 import {
   shuffledDeck,
   orientationFromTurns,
-  THREE_CARD_SPREADS,
+  SPREADS,
   DEFAULT_SPREAD,
-  CARDS_PER_DRAW,
   randomSeed,
   composeNaturalTarotPrompt,
 } from '../../utils/tarotDeck.js';
@@ -34,7 +33,7 @@ const props = defineProps({
   initialQuestion: { type: String, default: '' },
   hasChart: { type: Boolean, default: false },
 });
-const emit = defineEmits(['complete', 'cancel']);
+const emit = defineEmits(['complete', 'cancel', 'drawn']);
 
 const reduceMotion =
   typeof window !== 'undefined' &&
@@ -97,12 +96,23 @@ const deckSummaryLabel = computed(() => {
     : '完整 78 张韦特全牌 · 下叠（40–78 张）';
 });
 
-const spread = computed(() => THREE_CARD_SPREADS[spreadKey.value]);
-const done = computed(() => picks.length === CARDS_PER_DRAW);
-const spreadOptions = Object.entries(THREE_CARD_SPREADS).map(([key, v]) => ({
-  key,
-  name: v.nameZh,
-  positions: v.positions || [],
+const spread = computed(() => SPREADS[spreadKey.value]);
+const count = computed(() => spread.value.positions.length);
+const done = computed(() => picks.length === count.value);
+// Compact card diagrams, in draw order. The selected spread shows the full position list.
+const diagrams = {
+  single: [[23,17]],
+  'either-or': [[23,9],[11,25],[35,25]],
+  'situation-action-outcome': [[9,23],[23,17],[37,11]],
+  'past-present-future': [[9,17],[23,17],[37,17]],
+  'you-other-relationship': [[9,21,-18],[37,21,18],[23,11]],
+  'mind-body-spirit': [[23,17],[23,28],[23,6]],
+  'cause-problem-advice': [[9,10],[23,24],[37,10]],
+  cross: [[23,17],[10,17],[36,17],[23,29],[23,5]],
+  celtic: [[16,17],[16,17,90],[16,29],[4,17],[16,5],[28,17],[41,29],[41,21],[41,13],[41,5]],
+};
+const spreadOptions = Object.entries(SPREADS).map(([key, v]) => ({
+  key, name:v.nameZh.replaceAll('-', '·'), layout:diagrams[key],
 }));
 
 const pendingReversed = computed(() =>
@@ -168,7 +178,7 @@ function beginDraw() {
   playCardFlip();
   hapticTap(12);
   animateFanSpread();
-  announce.value = `已从${deckMode.value === 'major22' ? ' 22 张大阿卡纳' : '完整 78 张韦特牌组'}洗匀开牌，请凭直觉点选三张。`;
+  announce.value = `已从${deckMode.value === 'major22' ? ' 22 张大阿卡纳' : '完整 78 张韦特牌组'}洗匀开牌，请凭直觉点选 ${count.value} 张。`;
 }
 
 function backToAsk() {
@@ -198,7 +208,7 @@ async function pick(index, evt) {
 
 function flyFromFan(from, rot) {
   const el = pulledEl.value;
-  if (!el || !from || reduceMotion || !el.animate) return;
+  if (!el || !from || reduceMotion || motionLevel.value === 'minimal' || !el.animate) return;
   const to = el.getBoundingClientRect();
   const dx = Math.round(from.left + from.width / 2 - (to.left + to.width / 2));
   const dy = Math.round(from.top + from.height / 2 - (to.top + to.height / 2));
@@ -249,7 +259,7 @@ function confirm() {
   hapticTap(14);
   burstGoldDust({
     motionLevel: motionLevel.value,
-    intensity: picks.length === CARDS_PER_DRAW - 1 ? 'grand' : 'soft',
+    intensity: picks.length === count.value - 1 ? 'grand' : 'soft',
     origin: { x: 0.5, y: 0.48 },
   });
   announce.value = `第 ${picks.length + 1} 张翻开：${spread.value.positions[picks.length]} ${card.nameZh} ${reversed ? '逆位' : '正位'}。`;
@@ -261,7 +271,8 @@ function confirm() {
       pending.value = null;
       phase.value = 'orienting';
       animateCardIntoSlot(targetIdx);
-      if (picks.length === CARDS_PER_DRAW) {
+      if (picks.length === count.value) {
+        emit('drawn',tarotReading({question:question.value.trim(),spreadKey:spreadKey.value,picks}));
         playBronzeBell();
         hapticTap([14, 30, 18]);
       }
@@ -269,7 +280,7 @@ function confirm() {
         if (!done.value) fanEl.value?.querySelector('button.card:not([disabled])')?.focus();
       });
     },
-    reduceMotion ? 0 : REVEAL_MS,
+    reduceMotion || motionLevel.value === 'minimal' ? 0 : REVEAL_MS,
   );
 }
 
@@ -277,7 +288,7 @@ function reset() {
   buildFan();
   playCardFlip();
   animateFanSpread();
-  announce.value = '已重新洗牌，请凭直觉重新抽三张。';
+  announce.value = '已重新洗牌。';
 }
 
 function openTarotShare() {
@@ -286,7 +297,7 @@ function openTarotShare() {
     filename: `tarot-spread-${Date.now().toString(36)}`,
     posterTheme: 'ink-gold',
     dateLabel: `韦特 78 牌阵 · ${spread.value.nameZh}`,
-    headline: '塔罗三牌阵 · 当下启示',
+    headline: '塔罗牌阵',
     subtitle: picks.map((p, i) => `${spread.value.positions[i]}：${p.card.nameZh}(${p.reversed ? '逆' : '正'})`).join(' · '),
     body: picks.map((p, i) => `${i + 1}. ${spread.value.positions[i]}「${p.card.nameZh}·${p.reversed ? '逆位' : '正位'}」：${cardBrief(p).text}`).join('\n'),
     bulletsTitle: '牌阵关键词线索',
@@ -296,7 +307,7 @@ function openTarotShare() {
 }
 
 function submit() {
-  if (!done.value || store.busy) return;
+  if (!done.value) return;
   const draw = {
     question: question.value.trim(),
     spreadKey: spreadKey.value,
@@ -358,12 +369,23 @@ function onFanKey(evt) {
             <circle cx="27" cy="13" r="2"/><circle cx="27" cy="69" r="2"/>
           </svg>
         </div>
-        <h3>三张牌，一个问题</h3>
+        <h3>塔罗牌阵</h3>
+      </div>
+
+      <!-- Styled Textarea -->
+      <div class="q-wrap">
+        <label class="sec-lbl" for="tarot-q-input">你的问题</label>
+        <textarea
+          id="tarot-q-input" maxlength="1000"
+          v-model="question"
+          class="t-textarea"
+          rows="2"
+          placeholder="例如，换工作前还要考虑什么？"
+        />
       </div>
 
       <!-- Quick Inspiration Chips -->
       <div class="insp-section">
-        <span class="sec-lbl">试试这些问题</span>
         <div class="insp-chips">
           <button
             v-for="q in QUICK_QUESTIONS"
@@ -378,18 +400,6 @@ function onFanKey(evt) {
         </div>
       </div>
 
-      <!-- Styled Textarea -->
-      <div class="q-wrap">
-        <label class="sec-lbl" for="tarot-q-input">你的问题</label>
-        <textarea
-          id="tarot-q-input"
-          v-model="question"
-          class="t-textarea"
-          rows="3"
-          placeholder="例如，换工作前还要考虑什么？"
-        />
-      </div>
-
       <!-- Visual Spread Cards -->
       <div class="spread-section">
         <span class="sec-lbl">牌阵</span>
@@ -399,38 +409,41 @@ function onFanKey(evt) {
             :key="opt.key"
             type="button"
             class="spread-card"
-            :class="{ active: spreadKey === opt.key }"
+            :class="{ active: spreadKey === opt.key }" :aria-pressed="spreadKey === opt.key"
             @click="spreadKey = opt.key"
           >
+            <svg class="spread-sketch" viewBox="-2 -2 50 38" aria-hidden="true">
+              <g v-for="([x,y,angle],i) in opt.layout" :key="i" :transform="'translate('+x+' '+y+') rotate('+(angle||0)+')'">
+                <rect x="-4" y="-6" width="8" height="12" rx="1.6" :class="{accent:i===0}"/>
+                <circle v-if="i===0" r="1.45"/>
+              </g>
+            </svg>
             <strong>{{ opt.name }}</strong>
-            <div class="sp-pos-row">
-              <span v-for="(pos, pi) in opt.positions" :key="pi" class="sp-pos-pill">{{ pos }}</span>
-            </div>
           </button>
+        </div>
+        <div class="spread-detail" aria-live="polite">
+          <b>{{count}} 张</b><span>{{ spread.positions.join('　·　') }}</span>
         </div>
       </div>
 
       <!-- Deck Mode Selector (Full 78 vs 22 Major Arcana) -->
       <div class="deck-mode-section">
-        <span class="sec-lbl">选择韦特塔罗牌组</span>
         <div class="deck-mode-row">
           <button
             type="button"
             class="deck-mode-btn"
-            :class="{ active: deckMode === 'full78' }"
+            :class="{ active: deckMode === 'full78' }" :aria-pressed="deckMode === 'full78'"
             @click="deckMode = 'full78'"
           >
-            <strong>完整 78 张韦特全牌</strong>
-            <span>22 张大阿卡纳 + 56 张四元素小阿卡纳 · 细节最丰富</span>
+            <strong>韦特全牌 · 78 张</strong>
           </button>
           <button
             type="button"
             class="deck-mode-btn"
-            :class="{ active: deckMode === 'major22' }"
+            :class="{ active: deckMode === 'major22' }" :aria-pressed="deckMode === 'major22'"
             @click="deckMode = 'major22'"
           >
-            <strong>仅 22 张大阿卡纳</strong>
-            <span>聚焦人生转折与宏观核心议题 · 一次全展</span>
+            <strong>大阿卡纳 · 22 张</strong>
           </button>
         </div>
       </div>
@@ -438,13 +451,13 @@ function onFanKey(evt) {
       <!-- Collapsible Optional Seed / Ritual Imprint -->
       <div class="seed-wrap">
         <button type="button" class="seed-toggle" @click="showSeed = !showSeed">
-          <span>{{ showSeed ? '收起静心印记' : '添加静心印记（可选，用于复现同一洗牌序列）' }}</span>
+          <span>{{ showSeed ? '收起洗牌设置' : '自定洗牌顺序' }}</span>
         </button>
         <input
           v-if="showSeed"
           v-model="seedInput"
           class="t-input"
-          placeholder="输入一个词、日期或幸运数字，留空则自动随机洗牌"
+          placeholder="输入相同的文字，可复现洗牌顺序"
         />
       </div>
 
@@ -459,7 +472,7 @@ function onFanKey(evt) {
             <rect x="6" y="3.5" width="12" height="17" rx="2" />
             <path d="M12 8.5l1.3 2.7 2.7.7-2 1.9.5 2.7-2.5-1.3-2.5 1.3.5-2.7-2-1.9 2.7-.7z" />
           </svg>
-          <span>静心洗牌 · 开始抽牌</span>
+          <span>开始抽牌</span>
         </button>
       </div>
     </div>
@@ -472,9 +485,9 @@ function onFanKey(evt) {
           <strong>「{{ question }}」</strong>
           <span class="dp-meta">
             {{ spread.nameZh }} · {{ deckSummaryLabel }} ·
-            <template v-if="pending">旋转决定方向后点击揭晓（{{ picks.length }}/{{ CARDS_PER_DRAW }}）</template>
-            <template v-else-if="!done">请凭第一直觉点选第 {{ picks.length + 1 }} 张牌（{{ picks.length }}/{{ CARDS_PER_DRAW }}）</template>
-            <template v-else>三张牌已全部揭晓</template>
+            <template v-if="pending">旋转决定方向后点击揭晓（{{ picks.length }}/{{ count }}）</template>
+            <template v-else-if="!done">请凭第一直觉点选第 {{ picks.length + 1 }} 张牌（{{ picks.length }}/{{ count }}）</template>
+            <template v-else>已全部揭晓</template>
           </span>
         </div>
         <button
@@ -563,7 +576,7 @@ function onFanKey(evt) {
       </div>
 
       <!-- 3 Drawn 3D Holographic Card Slots -->
-      <div class="slots" :class="{ compactTop: done }">
+      <div class="slots" :data-count="count" :class="{ compactTop: done }">
         <div v-for="(position, idx) in spread.positions" :key="position" class="slot">
           <div class="slot-label">{{ idx + 1 }}. {{ position }}</div>
           <AtroposCard
@@ -600,7 +613,7 @@ function onFanKey(evt) {
         <div class="ir-head">
           <h4>单牌含义</h4>
         </div>
-        <div class="ir-grid">
+        <div class="ir-grid" :data-count="count">
           <article v-for="(p, idx) in picks" :key="p.card.id" class="ir-item">
             <div class="ir-top">
               <span class="ir-pos">{{ spread.positions[idx] }}</span>
@@ -613,15 +626,15 @@ function onFanKey(evt) {
       </section>
 
       <div class="draw-actions">
-        <button class="btn-outline" type="button" :disabled="!!pending" @click="reset">重新洗牌抽三张</button>
+        <button class="btn-outline" type="button" :disabled="!!pending" @click="reset">重新洗牌</button>
         <button v-if="done" class="btn-outline" type="button" @click="openTarotShare">生成塔罗牌阵长图</button>
         <button
           class="btn-draw-primary"
           type="button"
-          :disabled="!done || !!pending || store.busy"
+          :disabled="!done || !!pending"
           @click="submit"
         >
-          {{ store.busy ? '正在回答上一条问题' : '解读这组牌' }}
+          解读这组牌
         </button>
       </div>
     </div>
@@ -645,10 +658,10 @@ function onFanKey(evt) {
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: 18px;
-  padding: 26px 28px 24px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   box-shadow: var(--shadow-float);
 }
 
@@ -727,7 +740,7 @@ function onFanKey(evt) {
 
 .spread-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -735,15 +748,27 @@ function onFanKey(evt) {
   border: 1px solid var(--border-hairline);
   background: var(--bg-canvas);
   border-radius: 12px;
-  padding: 11px 12px;
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  transition: all 0.15s var(--ease-spring);
+  padding: 8px 14px;
+  min-height:54px;
+  text-align:left;
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  transition:border-color .16s,background .16s,transform .16s;
 }
-
+.spread-sketch{width:44px;flex-shrink:0;stroke:var(--ink-500);stroke-width:1.15;fill:var(--bg-surface)}
+.spread-sketch .accent{fill:var(--jade-700);stroke:var(--jade-700)}
+.spread-sketch circle{stroke:none;fill:var(--bg-surface)}
+.spread-card.active .spread-sketch{stroke:var(--jade-700)}
+.spread-card.active .accent{stroke:var(--amber-700);fill:var(--amber-700)}
+@media(prefers-reduced-motion:no-preference){
+  .spread-card:is(:hover,:focus-visible) .spread-sketch{transform:translateY(-2px)}
+  .spread-card:active{scale:.98}
+  .spread-sketch{transition:transform .2s ease-out}
+}
+.spread-detail{display:flex;align-items:baseline;gap:14px;margin-top:10px;line-height:1.65;font-size:13px;color:var(--ink-500)}
+.spread-detail b{flex-shrink:0;color:var(--jade-700)}
 .spread-card strong {
   font-size: 13.5px;
   color: var(--ink-900);
@@ -762,21 +787,6 @@ function onFanKey(evt) {
 
 .spread-card.active strong {
   color: var(--jade-950);
-}
-
-.sp-pos-row {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.sp-pos-pill {
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: var(--ink-500);
-  border: 1px solid var(--border-hairline);
 }
 
 .seed-wrap {
@@ -1407,12 +1417,16 @@ function onFanKey(evt) {
     padding: 16px 13px;
     overflow: hidden;
   }
-  .deck-mode-row {
-    grid-template-columns: 1fr;
-  }
-  .spread-grid {
-    grid-template-columns: 1fr;
-  }
+  .spread-grid {gap:6px}
+  .spread-card {flex-direction:column;justify-content:center;gap:3px;padding:7px 2px;text-align:center}
+  .spread-card strong {font-size:clamp(11px,3vw,13px);font-weight:500}
+  .spread-sketch {width:35px}
+  .deck-mode-btn {padding:9px 4px;align-items:center}
+  .insp-chips {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .insp-chip {font-size:12px;min-height:39px;padding:5px 3px}
+  .t-textarea,.t-input {font-size:16px}
+  .ask-card {gap:11px}
+  .ask-actions button {width:100%;justify-content:center}
   .draw-topbar {
     flex-wrap: wrap;
     justify-content: center;
@@ -1454,4 +1468,8 @@ function onFanKey(evt) {
     grid-template-columns: 1fr;
   }
 }
+.slots[data-count="1"] {grid-template-columns:minmax(0,158px)}
+.ir-grid[data-count="1"] {grid-template-columns:1fr}
+.seed-toggle {min-height:34px;color:var(--ink-500)}
+@media(min-width:920px){.slots[data-count="10"],.slots[data-count="5"] {grid-template-columns:repeat(5,minmax(0,144px))}}
 </style>

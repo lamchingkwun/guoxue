@@ -346,24 +346,16 @@ function shareChapter(ch) {
   showShare.value = true;
 }
 
-function askChapterAi(ch) {
-  if (!report.value) return;
-  const r = report.value;
-  emit(
-    'open-chat',
-    `基于我刚生成的「${r.title}」（画像：${r.headline}，${r.meta?.solar || ''} ${r.meta?.birth_time || ''}），请围绕「${ch.title}」进一步用通俗易懂的话展开聊聊，给我更贴近现实生活的行动建议。`,
-  );
+function readReport(chapters,title){
+  const r=report.value;
+  const sources=chapters.flatMap(ch=>ch.citations||[]).filter(c=>c.book && c.excerpt).slice(0,4)
+    .map(c=>({...c,excerpt:c.excerpt.slice(0,500)}));
+  emit('open-chat','请解释「'+title+'」的依据，以及日常可以做的调整。',{
+    title, sources, facts:[r.headline,...chapters.map(ch=>ch.title+' · '+ch.plain_summary+' '+(ch.insights||[]).join(' '))].filter(Boolean).slice(0,30).map(x=>x.slice(0,360)),
+    task:'区分报告中的规则和推断，解释这一章，不补写其他章节。'});
 }
-
-function askWholeReportAi() {
-  if (!report.value) return;
-  const r = report.value;
-  emit(
-    'open-chat',
-    `请结合我的三盘全景报告「${r.title}」（性格画像：${r.headline}；紫微：${r.meta?.ziwei_bureau}·${r.meta?.ziwei_ming}；五行偏旺${r.strongest_wx}、偏弱${r.weakest_wx}），用温和直白的语言帮我总结未来半年最值得聚焦的两件事。`,
-  );
-}
-
+function askChapterAi(ch){readReport([ch],ch.title)}
+function askWholeReportAi(){readReport(report.value.chapters,'全景报告')}
 async function handlePendingTarget(target) {
   if (!target) return;
   if (target.reportId) {
@@ -524,7 +516,7 @@ onMounted(async () => {
           <button class="btn-outline no-print" @click="printReport">打印或另存 PDF</button>
         </section>
         <section class="chapter-card" v-for="c of report.chapters" :key="c.title">
-          <h3>{{ c.title }}</h3><p>{{ c.plain_summary }}</p>
+          <h3>{{ c.title }}</h3><p>{{ c.plain_summary }}</p><button class="btn-outline sm" @click="askChapterAi(c)">解读本章</button>
           <button v-if="c.title.includes('传统解读')" class="btn-outline no-print" @click="shareChapter(c)">分享本节</button>
         </section>
       </article>

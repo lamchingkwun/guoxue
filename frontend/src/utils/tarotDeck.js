@@ -114,12 +114,20 @@ export const THREE_CARD_SPREADS = {
   'cause-problem-advice': { nameZh: '原因-问题-建议', positions: ['原因', '问题', '建议'] },
 };
 
+export const SPREADS = {
+  single: {nameZh:'单张牌',positions:['当下']},
+  'either-or': {nameZh:'二选一',positions:['现状','选择 A','选择 B']},
+  ...THREE_CARD_SPREADS,
+  cross: {nameZh:'十字牌阵',positions:['现状','阻碍','助力','行动','趋势']},
+  celtic: {nameZh:'凯尔特十字',positions:['核心','挑战','根源','过去','目标','近期','自身','环境','期待与担忧','发展']},
+};
+
 export const DEFAULT_SPREAD = 'situation-action-outcome';
 export const CARDS_PER_DRAW = 3;
 
 /** Legacy machine-checkable handoff preserved for contract compatibility & unit tests. */
 export function composeTarotHandoff({ question, spreadKey, picks, seed }) {
-  const spread = THREE_CARD_SPREADS[spreadKey] || THREE_CARD_SPREADS[DEFAULT_SPREAD];
+  const spread = SPREADS[spreadKey] || THREE_CARD_SPREADS[DEFAULT_SPREAD];
   const lines = picks.map((pick, i) => {
     const zh = pick.reversed ? '逆位' : '正位';
     const en = pick.reversed ? 'reversed' : 'upright';
@@ -131,7 +139,7 @@ export function composeTarotHandoff({ question, spreadKey, picks, seed }) {
   return [
     `我想用塔罗牌占卜一件事：${question}`,
     '',
-    '（我已在抽牌台亲手抽出下面三张牌，并亲手转定了每张牌的正逆。）',
+    '（我已在抽牌台亲手抽出下面这些牌，并亲手转定了每张牌的正逆。）',
     `牌阵：${spread.nameZh}（${spreadKey}）`,
     ...lines,
     '',
@@ -147,7 +155,7 @@ export function composeTarotHandoff({ question, spreadKey, picks, seed }) {
  * Backend `_extract_tarot_params()` natively parses the exact Chinese spread & 78 card names + orientations.
  */
 export function composeNaturalTarotPrompt({ question, spreadKey, picks, hasChart = false }) {
-  const spread = THREE_CARD_SPREADS[spreadKey] || THREE_CARD_SPREADS[DEFAULT_SPREAD];
+  const spread = SPREADS[spreadKey] || THREE_CARD_SPREADS[DEFAULT_SPREAD];
   const lines = picks.map((pick, i) => {
     const zh = pick.reversed ? '逆位' : '正位';
     return `${i + 1}. ${spread.positions[i]}：${pick.card.nameZh}（${zh}）`;
@@ -158,7 +166,7 @@ export function composeNaturalTarotPrompt({ question, spreadKey, picks, hasChart
   return [
     `我想用塔罗牌占卜一件事：${question}`,
     '',
-    `我在灵感占卜台采用「${spread.nameZh}」牌阵，亲手抽出了以下三张牌：`,
+    `我在灵感占卜台采用「${spread.nameZh}」牌阵，亲手抽出了以下 ${picks.length} 张牌：`,
     ...lines,
     '',
     chartNote,

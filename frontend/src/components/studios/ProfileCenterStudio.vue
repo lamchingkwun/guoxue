@@ -9,28 +9,14 @@ import CityPicker from '../common/CityPicker.vue';
 import SpotlightCard from '../vfx/SpotlightCard.vue';
 import BorderBeam from '../vfx/BorderBeam.vue';
 import ConstellationGallery from '../vfx/ConstellationGallery.vue';
-import {
-  loadDivinationJournal,
-  verifyDivinationEntry,
-  deleteDivinationEntry,
-} from '../../utils/divinationJournal.js';
+import ReadingJournal from '../common/ReadingJournal.vue';
+import { entries as divJournal } from '../../engine/notebook.js';
 
 const emit = defineEmits(['open-report', 'open-daily']);
 const store = useAgentStore();
 const { appProfiles, savedReports, bookmarks, mockDb, moods, conversations, motionLevel } = storeToRefs(store);
 
 const activeTab = ref('profiles'); // 'profiles' | 'constellation' | 'journal' | 'reports' | 'bookmarks' | 'records' | 'backup'
-const divJournal = ref(loadDivinationJournal());
-
-function onVerifyDiv(id, outcome) {
-  divJournal.value = verifyDivinationEntry(id, outcome);
-  showTip(`已记录占卜应验：「${outcome}」`);
-}
-
-function onDeleteDiv(id) {
-  if (!confirm('删除此记录？无法撤销。')) return;
-  divJournal.value = deleteDivinationEntry(id);
-}
 const recordSubTab = ref('profiles'); // 'profiles' | 'divination_records' | 'almanac_reminders'
 const showEditor = ref(false);
 const saving = ref(false);
@@ -153,7 +139,7 @@ async function onActivateMockProfile(id) {
 }
 
 onMounted(() => {
-  divJournal.value = loadDivinationJournal();
+
   store.refreshAppData();
   store.refreshMockDb();
 });
@@ -204,7 +190,7 @@ onMounted(() => {
           心情星图
         </button>
         <button type="button" :class="{ active: activeTab === 'journal' }" @click="activeTab = 'journal'">
-          占卜 ({{ divJournal.length }})
+          命理手记 ({{ divJournal.length }})
         </button>
         <button type="button" :class="{ active: activeTab === 'reports' }" @click="activeTab = 'reports'">
           全景报告库 ({{ savedReports.length }})
@@ -223,38 +209,7 @@ onMounted(() => {
       <!-- TAB 1B: 28-Mansion Constellation Gallery & 30-Day Mood Heatmap -->
       <ConstellationGallery v-if="activeTab === 'constellation'" :moods="moods" />
 
-      <!-- TAB 1C: Persistent Divination History & 7-Day Verification Log -->
-      <section v-else-if="activeTab === 'journal'" class="pc-journal-box">
-        <div v-if="!divJournal.length" class="empty-box">
-          <p>暂无占卜归档。前往「灵感占卜」完成塔罗抽牌、国学百签或梅花易数起卦后，系统将自动收录并支持 7 日应验复盘。</p>
-        </div>
-        <div v-else class="pcj-list">
-          <article v-for="item in divJournal" :key="item.id" class="pcj-card">
-            <div class="pcj-top">
-              <div class="pcj-title">
-                <span class="rel-chip">{{ item.kind === 'tarot' ? '塔罗' : item.kind === 'meihua' ? '梅花' : '百签' }}</span>
-                <strong>{{ item.title }}</strong>
-                <span v-if="item.subtitle" class="pcj-sub">{{ item.subtitle }}</span>
-              </div>
-              <div class="pcj-meta">
-                <span>{{ item.dateStr }}</span>
-                <button type="button" class="link-btn danger" @click="onDeleteDiv(item.id)">删除</button>
-              </div>
-            </div>
-            <p v-if="item.question" class="pcj-txt">所问：{{ item.question }}</p>
-            <p v-if="item.summary" class="pcj-txt muted">{{ item.summary }}</p>
-            <div class="pcj-verify">
-              <span v-if="item.verifiedOutcome" class="pri-chip">已复盘：{{ item.verifiedOutcome }} ✓</span>
-              <template v-else>
-                <span class="pcj-sub">记录现实应验：</span>
-                <button type="button" class="pcj-vbtn" @click="onVerifyDiv(item.id, '高度应验')">高度应验</button>
-                <button type="button" class="pcj-vbtn" @click="onVerifyDiv(item.id, '部分吻合')">部分吻合</button>
-                <button type="button" class="pcj-vbtn" @click="onVerifyDiv(item.id, '另有转机')">另有转机</button>
-              </template>
-            </div>
-          </article>
-        </div>
-      </section>
+      <ReadingJournal v-else-if="activeTab === 'journal'" />
 
       <!-- TAB 1: Persistent Multi-Profiles -->
       <div v-else-if="activeTab === 'profiles'" class="prof-grid">

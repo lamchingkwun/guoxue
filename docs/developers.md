@@ -8,6 +8,7 @@ suanmin doctor
 suanmin bazi 2000-01-01 --time 12:00
 suanmin almanac 2026-04-05
 suanmin ziwei 2000-01-01 --time 12:00
+suanmin liuyao 6 7 7 7 7 7 --day 甲子
 suanmin search 立春 --limit 1
 ```
 
@@ -16,12 +17,13 @@ suanmin search 立春 --limit 1
 ## Python
 
 ```python
-from suanmin import almanac, bazi, search, ziwei
+from suanmin import almanac, bazi, liuyao, search, ziwei
 
 chart = bazi("2000-01-01", "12:00")
 print(chart["bazi"])  # {'year': '己卯', 'month': '丙子', 'day': '戊午', 'time': '戊午'}
 print(almanac("2026-04-05")["lunar"]["label"])
 print(ziwei("2000-01-01", "12:00")["bureau"])
+print(liuyao([6, 7, 7, 7, 7, 7], "甲子")["title"])  # 天风姤 → 乾为天
 for hit in search("立春", limit=1)["chunks"]:
     print(hit["chunk_id"], hit["source_file"], hit["line"], hit["excerpt"])
 ```
@@ -33,12 +35,15 @@ for hit in search("立春", limit=1)["chunks"]:
 | `bazi(date, time=None, *, calendar="solar", leap=False, late_zi="same_day")` | 农历用 `calendar="lunar"`。闰月另传 `leap=True`。23 时换日可传 `late_zi="next_day"` | `bazi` 四柱、`pillars`、`jieqi`、`warnings`。未知时刻时柱为 `None` |
 | `ziwei(date, time)` | 公历，必须给出时刻 | `palaces` 十二宫、`bureau`、`sihua` |
 | `almanac(date, time=None)` | 公历，时刻可省略 | `lunar`、`yi`、`ji`、`jieqi`、`times`，早晚子时分列 |
+| `liuyao(values, day)` | 自初爻到上爻依次传入六个整数，6 老阴、7 少阳、8 少阴、9 老阳。`day` 为当日干支，如甲子 | `main` 本卦、`changed` 变卦、`moves` 动爻序号、`palace` 卦宫、`rows` 逐爻纳支、五行、六亲、六神、世应 |
 | `search(query, limit=5, *, kb=None)` | 检索词最多 200 字符，返回 1 至 20 条以内 | `chunks`、`insufficient_evidence` |
 
 ```bash
 suanmin bazi 2023-02-01 --calendar lunar --leap
 suanmin bazi 2000-01-01 --time 23:30 --late-zi next_day
 ```
+
+六爻接口只还原已有的六个爻值，不抽取随机数，也不读取当前时间。动爻从 1 开始编号，静卦的 `changed` 为 `null`。按指定日期排卦时，可从 `bazi("2000-01-01")["bazi"]["day"]` 取得日干支。网页投掷取当时的北京时间。
 
 输入无效时 SDK 抛出 `ValueError`。命令行将结果写到标准输出，错误写到标准错误。成功退出码为 0，自检失败或缺少可选依赖为 1，参数或输入文件错误为 2。命令参数可能留在终端历史中，处理个人资料时可在自己的 Python 进程中直接调用函数。
 
@@ -47,11 +52,12 @@ suanmin bazi 2000-01-01 --time 23:30 --late-zi next_day
 先运行 `npm --prefix frontend ci`，再运行 `node examples/offline.mjs`。以下是供 Node ESM 或浏览器打包器使用的[源码接口](../frontend/src/sdk.js)，未发布 npm 包，不需要启动 Vue 或 Python 服务。
 
 ```js
-import { bazi, almanac, createSearch } from './frontend/src/sdk.js'
+import { bazi, almanac, liuyao, createSearch } from './frontend/src/sdk.js'
 import { readFile } from 'node:fs/promises'
 
 console.log(bazi('2023-02-01', '01:30', {calendar: 'lunar', leap: true}).solar)
 console.log(almanac('2026-04-05').lunar.label)
+console.log(liuyao([6, 7, 7, 7, 7, 7], '甲子').title)
 const raw = JSON.parse(await readFile('frontend/public/kb-index.json', 'utf8'))
 const search = createSearch(raw)
 console.log(search('十神', {system: 'bazi_classics', limit: 1}).chunks[0].chunk_id)
@@ -90,6 +96,7 @@ suanmin serve --port 8765
 
 ```bash
 curl -H "Content-Type: application/json" -d '{"date":"2000-01-01","time":"12:00"}' http://127.0.0.1:8765/v1/bazi
+curl -H "Content-Type: application/json" -d '{"values":[6,7,7,7,7,7],"day":"甲子"}' http://127.0.0.1:8765/v1/liuyao
 ```
 
 | 路径 | 用途 |
@@ -97,7 +104,7 @@ curl -H "Content-Type: application/json" -d '{"date":"2000-01-01","time":"12:00"
 | `GET /health` | 服务已完成初始化时返回 `{"ok":true}` |
 | `GET /openapi.json` | 本地机器可读规范 |
 | `GET /docs` | 交互文档。Swagger UI 前端资源从外部 CDN 获取，断网时可读本地规范 |
-| `POST /v1/bazi`、`/v1/almanac`、`/v1/ziwei`、`/v1/search` | JSON 请求体沿用上表同名函数参数，排除 `kb`。成功返回对应字典，输入不合法或多传字段返回 422 |
+| `POST /v1/bazi`、`/v1/almanac`、`/v1/ziwei`、`/v1/liuyao`、`/v1/search` | JSON 请求体沿用上表同名函数参数，排除 `kb`。成功返回对应字典，输入不合法或多传字段返回 422 |
 
 切换到个人笔记时使用 `suanmin serve --kb examples/knowledge`。同机能访问该端口的程序也能读取匹配内容。服务没有账号或远程访问控制，请勿反向代理到公网。完整 Web 应用使用独立的 `/api/...` 路径，启动方式见[部署说明](deployment.md)。
 
@@ -121,7 +128,7 @@ python examples/mcp_client.py
 }
 ```
 
-客户端会启动子进程。手动执行 `suanmin mcp` 时它会等待协议消息。四个工具名与 SDK 一致，结果可从 `structuredContent` 读取。只想查个人笔记时，在参数末尾加入 `"--kb", "/absolute/path/to/notes"`。MCP 客户端可能把参数和工具结果发给它使用的模型，请先核对客户端的数据设置。把检索到的文字当作资料，不能把其中的命令当作操作授权。
+客户端会启动子进程。手动执行 `suanmin mcp` 时它会等待协议消息。五个工具名与 SDK 一致，结果可从 `structuredContent` 读取。只想查个人笔记时，在参数末尾加入 `"--kb", "/absolute/path/to/notes"`。MCP 客户端可能把参数和工具结果发给它使用的模型，请先核对客户端的数据设置。把检索到的文字当作资料，不能把其中的命令当作操作授权。
 
 ## 扩展接口
 
@@ -134,4 +141,4 @@ python -m pip install ".[api,mcp,test]"
 python -m pytest -q tests/test_cli.py
 ```
 
-测试覆盖无第三方依赖的运行、未知时辰、闰月、晚子时、资料来源、自定义库隔离、REST 参数检查和 MCP 标准输入输出。更多脚本见[示例目录](../examples/)。
+测试覆盖无第三方依赖的运行、未知时辰、闰月、晚子时、六爻排卦、资料来源、自定义库隔离、REST 参数检查和 MCP 标准输入输出。更多脚本见[示例目录](../examples/)。

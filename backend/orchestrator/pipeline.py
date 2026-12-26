@@ -32,7 +32,7 @@ from typing import Any, Awaitable, Callable
 from backend.config import Settings
 from backend.llm.client import LLMClient
 from backend.llm.advice import advice_body, advice_prompt, answer_with_notice, followup_topics, offline_advice
-from backend.llm.dialogue import boundary_reply, brief_reply, dialogue_messages, offline_dialogue, recent_context
+from backend.llm.dialogue import boundary_reply, brief_reply, dialogue_messages, message_body, offline_dialogue, recent_context
 from backend.llm.divination import reading_sources
 from backend.llm.prompts import build_correction_messages, build_generation_messages
 from backend.ontology.guardrails import (
@@ -189,6 +189,7 @@ class SixStepOrchestrator:
         turn_id = f"turn-{uuid.uuid4().hex[:10]}"
         t0 = time.perf_counter()
 
+        user_text = message_body(user_text)
         coro = self._run_turn_inner(
             session_id=session_id,
             turn_id=turn_id,
@@ -368,6 +369,8 @@ class SixStepOrchestrator:
             for i in range(1, 5):
                 await update_step(i, "skipped", "本轮无需排盘或检索")
             blocked = False
+            fallback = None
+            has_local_answer = False
             if boundary:
                 reply, blocked = boundary
             else:
@@ -385,24 +388,40 @@ class SixStepOrchestrator:
                         messages[0]["content"] += advice_prompt(topics)
                     try:
                         reply, usage = await self.llm.chat(messages=messages, provider=provider)
-                    except (RuntimeError, asyncio.TimeoutError):
+                    except (RuntimeError, asyncio.TimeoutError) as exc:
+                        fallback = "timeout" if isinstance(exc, asyncio.TimeoutError) else {
+                            "NO_API_KEY": "offline", "LLM_TIMEOUT": "timeout", "EMPTY_LLM_RESPONSE": "empty",
+                        }.get(str(exc), "unavailable")
                         reply = ""
                         usage = TokenUsage(model="offline-dialogue")
                     if topics:
                         reply = advice_body(reply)
                     if not verify_draft_reply(draft=reply, facts={}, citations=[],
                                               insufficient_evidence=False, warnings=[]).passed:
+                        fallback = fallback or ("invalid" if reply.strip() else "empty")
                         reply = (offline_advice(text, topics, session.advice_question) if topics
                                  else offline_dialogue(text, context, session))
-                reply = answer_with_notice(reply, topics)
-                self._append_history(session, user_text, reply)
+                has_local_answer = bool(fallback and reply)
+                if reply:
+                    reply = answer_with_notice(reply, topics)
+                    self._append_history(session, user_text, reply)
+                else:
+                    # A service error must not become context for the user's next question.
+                    reply = {
+                        "offline": "当前服务未启用在线模型，这个问题需要在线解答。",
+                        "timeout": "这次等待超时了，请重试。",
+                        "empty": "模型没有返回正文，请重试。",
+                        "invalid": "这次回复未通过核对，请重试。",
+                        "unavailable": "模型服务暂时不可用，请稍后重试。",
+                    }[fallback]
             self.state_store.touch(session)
             await self._emit(on_event, {"type": "assistant_stream_start"})
             await self._emit(on_event, {"type": "assistant_delta", "text": reply})
             await update_step(5, "done", "已回复")
             return TurnResponse(
                 session_id=session_id, turn_id=turn_id, run_mode=run_mode, reply=reply,
-                conversational=True, advice_topics=topics, blocked=blocked, block_reason=session.last_boundary if blocked else None,
+                conversational=True, chat_fallback=fallback, has_local_answer=has_local_answer,
+                advice_topics=topics, blocked=blocked, block_reason=session.last_boundary if blocked else None,
                 steps=steps, usage=usage, duration_ms=(time.perf_counter() - t0) * 1000.0,
                 session_summary=self.state_store.summarize(session),
             )

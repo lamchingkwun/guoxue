@@ -1,9 +1,9 @@
-import { THREE_CARD_SPREADS } from '../utils/tarotDeck.js';
+import { SPREADS } from '../utils/tarotDeck.js';
 import { getTarotCardMeaning } from '../utils/tarotMeanings.js';
 
 // Keep the resolved draw in memory for the current turn. Never shuffle or cast here.
 export function tarotReading({ question, spreadKey, picks }) {
-  const spread = THREE_CARD_SPREADS[spreadKey];
+  const spread = SPREADS[spreadKey];
   return {
     kind: 'tarot', question, spread: spread.nameZh,
     cards: picks.map(({card, reversed}, i) => ({

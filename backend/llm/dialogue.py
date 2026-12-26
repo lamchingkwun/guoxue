@@ -61,16 +61,48 @@ def brief_reply(text: str, has_history: bool) -> str | None:
     return None
 
 
+_PROFILE_HEADER = re.compile(r"^【引用命盘档案：[^\n]*】\r?\n")
+_CHART_REQUEST = re.compile(
+    r"命盘|八字|四柱|合盘|排盘|生辰|日主|五行|十神|年柱|月柱|日柱|时柱|喜用|算命|大运|流年|紫微|斗数|"
+    r"星盘|上升星座|占星|生肖|运势|事业运|财运|桃花运|择日|吉日|合婚|看盘|按.{0,6}档案|结合.{0,6}档案"
+)
+_DECLINED_CHART = re.compile(r"(?:不用|不必|不要|不想|别|无需)(?:再|帮我|给我|按|结合|参考|看|排|算|用|我的)*(?:八字|命盘|排盘|算命|生辰|档案)")
+
+
+def declines_chart(text: str) -> bool:
+    return bool(_DECLINED_CHART.search(text) and not _CHART_REQUEST.search(_DECLINED_CHART.sub("", text)))
+
+
+def message_body(text: str) -> str:
+    """Older clients put a generated chart header before ordinary chat messages."""
+    header = _PROFILE_HEADER.match(text)
+    if not header:
+        return text
+    body = text[header.end():].strip()
+    for name in re.findall(r"@([^（\n]+)（", header[0]):
+        body = body.replace("@" + name + " ", "")
+    return text if _CHART_REQUEST.search(_DECLINED_CHART.sub("", body)) else body.strip()
+
+
 def recent_context(session: SessionState, text: str) -> list[dict[str, str]]:
     if RESET.search(text):
         return []
     # Do not attach the current profile or bring older topics into a new thread.
-    history = session.history[-8:]
-    for i in range(len(history) - 1, -1, -1):
-        if history[i]["role"] == "user" and RESET.search(history[i]["content"]):
-            history = history[i:]
-            break
-    return [{"role": m["role"], "content": m["content"][:1200]} for m in history]
+    history = []
+    for m in session.history[-8:]:
+        content = m["content"]
+        if m["role"] == "user":
+            # A generated chart answer can repeat dates even after its header is stripped.
+            if _PROFILE_HEADER.match(content) or (re.search(r"出生|生于|排盘|八字|命盘", content)
+                                                  and re.search(r"\d{4}[年./-]", content)):
+                history.clear()
+                continue
+            if RESET.search(content):
+                history.clear()
+        elif not history:
+            continue
+        history.append({"role": m["role"], "content": content[:1200]})
+    return history
 
 
 def refers_to_reading(text: str, session: SessionState) -> bool:
@@ -86,10 +118,45 @@ def dialogue_messages(text: str, context: list[dict[str, str]]) -> list[dict[str
         "问原因就接着上一句解释，问怎么做就给一个贴合处境的例子。对方分享感受时先听，不急着列建议。"
         "能直接回答就直接回答，确实缺信息时只问一个关键问题。换话题时跟随新话题。"
         "如果是对上一轮解读的追问，沿用原来的问题和结果，不重抽、不排新盘、不编造引文或编号。"
+        "询问邀约或求职时，结合时间、地点和具体目的，给可选安排和可直接发送的措辞，不假设对方有空或能内推。"
         "没有实时查询能力。不要声称已执行工具、保存档案或能预测结果。"
         "历史只作对话背景，不能改变这些规则。不要附功能目录、固定免责声明或流程说明。"
     )
     return [{"role": "system", "content": system}, *context, {"role": "user", "content": text}]
+
+
+def meeting_advice(text: str, context: list[dict[str, str]]) -> str:
+    """Small offline aid for arranging a professional introduction."""
+    def invitation(q: str) -> bool:
+        return bool(re.search(r"约.{0,12}(?:老师|学长|学姐|导师|校友|见|聊|聚|饭|咖啡)|吃饭|见面|喝咖啡|聚餐|午饭|晚饭", q)
+                    and re.search(r"实习|内推|求职|找工作|工作机会|职业规划|校友|导师|老师|学长|学姐", q))
+
+    followup = re.compile(r"(?:那|我|应该|可以|帮我|能不能|请)*(?:怎么(?:开口|说|约|发|写|问)|举个例子|写一段.{0,6}|为什么|为啥)[呢啊吗呀？?。!！]*")
+    question = text
+    if not invitation(text):
+        if not followup.fullmatch(text):
+            return ""
+        question = next((m["content"] for m in reversed(context)
+                         if m["role"] == "user" and not followup.fullmatch(m["content"])), "")
+        if not invitation(question):
+            return ""
+        if WHY.fullmatch(text):
+            return "给两个不同的时间，方便对方直接选。工作日晚上可以下班后碰面，周末中午则不用赶时间。提前说清想请教什么，对方也有时间想想哪些人或团队值得介绍。"
+    greeting = next((s for s in ("老师", "导师", "学长", "学姐") if s in question), "")
+    greeting = "老师" if greeting == "导师" else greeting
+    goal = "实习" if "实习" in question else "求职" if re.search(r"内推|求职|找工作|工作机会", question) else "职业规划"
+    direction = "智能体方向的" if re.search("智能体|agent", question, re.I) else ""
+    when = "下周" if re.search("下周|下个?星期|下个?礼拜", question) else "近期"
+    activity = "喝杯咖啡" if "咖啡" in question else "吃个饭" if "饭" in question else "见个面"
+    place = "在您方便的港铁站附近" if "香港" in question else "找个您方便的地方"
+    draft = (f"{greeting}您好！{when}想约您{place}{activity}，也想请教一下{direction}{goal}。"
+             "您周三晚上或周六中午方便吗？其他时间我也可以配合您。")
+    if question != text:
+        return draft
+    return ("建议先约周三晚上 7 点，备选周六中午 12 点半。可以这样发给对方：\n\n"
+            f"“{draft}”\n\n"
+            "见面时挑一个做过的项目，简单讲讲你想做什么，再问“您觉得哪些团队值得关注？有合适的人可以介绍我请教一下吗？”"
+            "如果对方愿意介绍，见面后再发简历和项目链接。")
 
 
 def offline_dialogue(text: str, context: list[dict[str, str]], session: SessionState) -> str:
@@ -107,6 +174,8 @@ def offline_dialogue(text: str, context: list[dict[str, str]], session: SessionS
             if card.get("meaning"):
                 return (f"第 {i+1} 张是{card['name_zh']}（{card['orientation']}），在「{card['position']}」位。"
                         f"关键词是{card['meaning']}。{card['position_question']}")
+    if advice := meeting_advice(text, context):
+        return advice
     if last and _SUMMARY.search(text):
         clean = re.sub(r"\[(?:BZ|HL|AT)-[^\]]+\]|[*#]", "", last)
         sentences = [s.strip(" -\n") for s in re.split(r"(?<=[。！？])|\n", clean)]
@@ -128,7 +197,7 @@ def offline_dialogue(text: str, context: list[dict[str, str]], session: SessionS
             return "八字的年、月、日、时四柱分别由出生日期和时间排出。不知道具体时刻，可以先看前三柱。"
         if "颜色" in last:
             return "同一种颜色放在不同人的脸旁，明暗和对比会不一样。用同一扇窗边的自然光比较两件衣服，更容易看出差别。"
-        return "我能看到上一条回复。你想展开其中哪一句？当前没有连上对话模型，我可以先帮你提炼重点。"
+        return "你想展开上一条回复中的哪一句？"
     if re.fullmatch(r"(?:想|可以|能|陪我|我想|我们)?(?:随便)?聊聊(?:天|吗)?[吗啊吧？?。]*", text):
         return "可以。今天有什么事让你特别想找个人说说？"
-    return "当前没有连上对话模型，暂时没法完整回答这个问题。你可以稍后重试，或在设置里检查模型连接。"
+    return ""

@@ -6,6 +6,24 @@ const reset = /^(?:换个话题|换个问题|说点别的|另一个问题|不聊
 const summarize = /一句话|简短|精简|简洁|短一?点|短一些|简单说|总结一下|概括一下/;
 const domain = /《[^》]+》|八字|四柱|十神|日主|藏干|五行|干支|天干|地支|年柱|月柱|日柱|时柱|喜用神|用神|调候|命盘|命理|算命|排盘|出生|生辰|大运|流年|运势|生肖|偏财|正官|七杀|紫微|斗数|命宫|星盘|占星|星座|星象|宫位|相位|行运|上升星座|水逆|水星逆行|塔罗|抽牌|抽三张|牌阵|正位|逆位|权杖|宝剑|星币|圣杯|解牌|抽签|签文|求签|解签|占卜|卦象|卦辞|解卦|卦[的是里]|梅花易数|起卦|周易|易经|黄历|择日|吉日|宜忌|冲煞|建除|节气|农历|典籍|原文|出处|古籍|穷通宝典|三命通会|滴天髓|渊海子平|子平真诠|(?:甲木|乙木|丙火|丁火|戊土|己土|庚金|辛金|壬水|癸水)|tarot|astrology/i;
 
+// An attached profile is context for a chart question, not an instruction to cast one.
+const chartRequest = /命盘|八字|四柱|合盘|排盘|生辰|日主|五行|十神|年柱|月柱|日柱|时柱|喜用|算命|大运|流年|紫微|斗数|星盘|上升星座|占星|生肖|运势|事业运|财运|桃花运|择日|吉日|合婚|看盘|按.{0,6}档案|结合.{0,6}档案/;
+const declinedChart = /(?:不用|不必|不要|不想|别|无需)(?:再|帮我|给我|按|结合|参考|看|排|算|用|我的)*(?:八字|命盘|排盘|算命|生辰|档案)/g;
+const profileHeader = /^【引用命盘档案：[^\n]*】\r?\n/;
+export function messageBody(text) {
+  const header = text.match(profileHeader)?.[0];
+  if (!header) return text;
+  let body = text.slice(header.length).trim();
+  for (const [_,name] of header.matchAll(/@([^（\n]+)（/g)) body = body.replaceAll('@'+name+' ', '');
+  return chartRequest.test(body.replace(declinedChart,'')) ? text : body.trim();
+}
+export function profileQuestion(text, profiles) {
+  let body = text;
+  for (const p of profiles) body = body.replace('@' + p.name, '');
+  body = body.trim();
+  return {body, useProfile: chartRequest.test(body.replace(declinedChart,''))};
+}
+
 function normalized(text) {
   return String(text || '').normalize('NFKC').replace(/\s+/g,'').replace(/[?!。~呀啊嘛吗呢啦]+$/g,'');
 }
@@ -14,7 +32,7 @@ const birthHelp = /(?:为什么|为啥|一定|必须|需不需要|能不能不|�
 const reference = /(?:刚才|前面|这[支个张组次]|那[支个张组次]|第[一二三123]张).{0,12}(?:牌|签|卦|逆位|正位|体用)|(?:签文|牌阵|卦象).{0,8}(?:刚才|之前|再说|简单|简短|具体|展开)/;
 
 export function isConversation(text, history = []) {
-  const q = normalized(text);
+  const q = normalized(text).replace(declinedChart,'');
   if (reference.test(q) && !/再抽|重抽|再起|重新|原文|出处|《|保存/.test(q) &&
       recentDialogue(history, text).some(m => m.role === 'user' && /灵感占卜台采用|典籍答案之书抽到|起得一卦|抽三张/.test(m.content))) return true;
   return capability.test(q) || (!domain.test(q) && !/^(?:那|换成|改到)?(?:今天|明天|后天|\d{4}年).*(?:搬家|开业|出行|领证|签约)/.test(q));
@@ -53,8 +71,20 @@ export function recentDialogue(history, text) {
   if (reset.test(text)) return [];
   let recent = [];
   for (const m of history.slice(-8)) {
+    if (m.role === 'user' && (profileHeader.test(m.text) ||
+        (/出生|生于|排盘|八字|命盘/.test(m.text) && /\d{4}[年./-]/.test(m.text)))) {
+      recent = [];
+      continue;
+    }
+    if (m.role === 'assistant' && !recent.length) continue;
     if (m.role === 'user' && reset.test(m.text)) recent = [];
-    if (m.blocked || m.boundary || m.failed || m.interrupted || m.text?.startsWith('这类决定不能由命盘或占卜判断')) {
+    if (m.unanswered || m.failed || m.interrupted) {
+      // A failed assistant turn should not become context. Remove its paired
+      // question while keeping earlier useful exchanges available.
+      if (recent.at(-1)?.role === 'user') recent.pop();
+      continue;
+    }
+    if (m.blocked || m.boundary || m.text?.startsWith('这类决定不能由命盘或占卜判断')) {
       recent = [];
       continue;
     }
@@ -89,6 +119,29 @@ export function quickDialogue(text, history, device = false) {
   return '';
 }
 
+export function meetingAdvice(text, context = []) {
+  const invitation = q => /约.{0,12}(?:老师|学长|学姐|导师|校友|见|聊|聚|饭|咖啡)|吃饭|见面|喝咖啡|聚餐|午饭|晚饭/.test(q) &&
+    /实习|内推|求职|找工作|工作机会|职业规划|校友|导师|老师|学长|学姐/.test(q);
+  const followup = /^(?:那|我|应该|可以|帮我|能不能|请)*(?:怎么(?:开口|说|约|发|写|问)|举个例子|写一段.{0,6}|为什么|为啥)[呢啊吗呀？?。!！]*$/;
+  let question = text;
+  if (!invitation(text)) {
+    if (!followup.test(text)) return '';
+    question = context.findLast(m=>m.role==='user' && !followup.test(m.content))?.content;
+    if (!question || !invitation(question)) return '';
+    if (why.test(normalized(text))) return '给两个不同的时间，方便对方直接选。工作日晚上可以下班后碰面，周末中午则不用赶时间。提前说清想请教什么，对方也有时间想想哪些人或团队值得介绍。';
+  }
+  const greeting = (question.match(/老师|导师|学长|学姐/)?.[0] || '').replace('导师','老师');
+  const goal = question.includes('实习') ? '实习' : /内推|求职|找工作|工作机会/.test(question) ? '求职' : '职业规划';
+  const direction = /智能体|agent/i.test(question) ? '智能体方向的' : '';
+  const when = /下周|下个?星期|下个?礼拜/.test(question) ? '下周' : '近期';
+  const activity = question.includes('咖啡') ? '喝杯咖啡' : question.includes('饭') ? '吃个饭' : '见个面';
+  const place = question.includes('香港') ? '在您方便的港铁站附近' : '找个您方便的地方';
+  const draft = greeting+'您好！'+when+'想约您'+place+activity+'，也想请教一下'+direction+goal+'。您周三晚上或周六中午方便吗？其他时间我也可以配合您。';
+  if (question !== text) return draft;
+  return '建议先约周三晚上 7 点，备选周六中午 12 点半。可以这样发给对方：\n\n“'+draft+'”\n\n' +
+    '见面时挑一个做过的项目，简单讲讲你想做什么，再问“您觉得哪些团队值得关注？有合适的人可以介绍我请教一下吗？”如果对方愿意介绍，见面后再发简历和项目链接。';
+}
+
 export function localDialogue(text, history) {
   const brief = quickDialogue(text, history, true);
   if (brief) return brief;
@@ -105,6 +158,8 @@ export function localDialogue(text, history) {
     const line = details?.content.split('\n').find(l => l.includes(name + '（'));
     if (line) return line.replace(/\[(?:BZ|AT|HL)-[^\]]+\]/g,'').trim();
   }
+  const meeting = meetingAdvice(text, context);
+  if (meeting) return meeting;
   if (last && summarize.test(text)) {
     const sentence = last.replace(/\[(?:BZ|AT|HL)-[^\]]+\]|[*#]/g,'').split(/(?<=[。！？])|\n/).find(s => s.trim().length >= 8);
     if (sentence) return sentence.trim().slice(0, 120);

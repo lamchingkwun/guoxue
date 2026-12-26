@@ -226,7 +226,7 @@ class LLMClient:
         pt = int(raw_usage.get("input_tokens") or raw_usage.get("prompt_tokens") or 0)
         ct = int(raw_usage.get("output_tokens") or raw_usage.get("completion_tokens") or 0)
         tt = int(raw_usage.get("total_tokens") or (pt + ct))
-        if not text.strip():
+        if not isinstance(text, str) or not text.strip():
             raise RuntimeError("EMPTY_LLM_RESPONSE")
         usage = TokenUsage(
             prompt_tokens=pt,
@@ -297,7 +297,7 @@ class LLMClient:
                             await on_delta(delta)
             text = "".join(deltas)
 
-        if not text.strip():
+        if not isinstance(text, str) or not text.strip():
             raise RuntimeError("EMPTY_LLM_RESPONSE")
         pt = int(raw_usage.get("prompt_tokens") or 0)
         ct = int(raw_usage.get("completion_tokens") or 0)
@@ -347,7 +347,11 @@ class LLMClient:
                 pass  # Compatibility fallback for providers supporting only Chat Completions.
         try:
             return await self._call_chat_completions_api(temperature=temp, **options)
-        except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError, IndexError):
+        except httpx.TimeoutException:
+            raise RuntimeError("LLM_TIMEOUT") from None
+        except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+            if str(exc) == "EMPTY_LLM_RESPONSE":
+                raise RuntimeError("EMPTY_LLM_RESPONSE") from None
             raise RuntimeError("模型服务暂时不可用或返回格式异常。") from None
 
     def synthesize_offline(

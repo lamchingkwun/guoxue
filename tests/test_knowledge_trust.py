@@ -542,3 +542,66 @@ def test_offline_lookup_selects_the_requested_entry(agent, question, label, sour
     result = turn(agent, question)
     assert result.verification.passed
     assert label in result.reply and result.verification.verified_citations == [source_id]
+
+
+def test_meeting_request_with_legacy_attachment_skips_birth_parsing_and_private_context(agent, monkeypatch):
+    header = "【引用命盘档案：@示例（1991-03-04 15:00，男，广州，四柱 辛未）】\n"
+    question = "下周想约老师在香港吃饭，想请教智能体实习，什么时候比较好？"
+    calls = []
+
+    async def model(**kwargs):
+        calls.append(kwargs["messages"])
+        return "先问一下老师哪天方便，再约地点。", TokenUsage(model="stub", llm_calls=1)
+
+    monkeypatch.setattr(agent.llm, "chat", model)
+    response = turn(agent, header + "@示例 " + question)
+    assert response.conversational and not response.tool_calls and not response.citations
+    assert not response.chat_fallback and response.reply.startswith("先问一下")
+    assert calls[0][-1]["content"] == question and "1991" not in str(calls)
+    assert agent.state_store.get_or_create("offline-case").profile is None
+    turn(agent, "怎么开口？")
+    assert question in str(calls[-1]) and "1991" not in str(calls[-1])
+    assert "calc_bazi" in {t.tool_name for t in turn(agent, header + "帮我排八字").tool_calls}
+    turn(agent, question)
+    assert "1991" not in str(calls[-1]) and "辛未" not in str(calls[-1])
+    turn(agent, "为什么？")
+    assert question in str(calls[-1]) and "1991" not in str(calls[-1])
+
+
+def test_declining_a_chart_does_not_activate_the_attached_profile(agent):
+    text = "【引用命盘档案：@示例（1991-03-04 15:00，男，广州）】\n不用排八字，只想知道怎么约老师吃饭"
+    response = turn(agent, text)
+    assert response.conversational and not response.tool_calls
+    assert not agent.state_store.get_or_create("offline-case").profile
+
+
+def test_meeting_followup_with_active_profile_never_replaces_birth_place(agent):
+    turn(agent, "1996年2月12日早上8点，广州出生，排八字")
+    session = agent.state_store.get_or_create("offline-case")
+    original = session.profile.model_copy(deep=True)
+    response = turn(agent, "@示例 我想下个星期约老师在香港吃饭，聊聊agent相关的实习")
+    assert response.chat_fallback == "offline" and response.has_local_answer
+    assert response.conversational and not response.tool_calls and not response.citations
+    assert "周三" in response.reply and "智能体方向的实习" in response.reply
+    assert "直接选" in turn(agent, "为什么？").reply
+    assert turn(agent, "怎么开口？").reply.startswith("老师您好")
+    turn(agent, "明天答辩有点紧张")
+    assert "评委" in turn(agent, "为什么？").reply
+    assert session.profile == original
+
+
+@pytest.mark.parametrize("failure,reason", [
+    ("timeout", "timeout"), ("empty", "empty"), ("bad-citation", "invalid"), ("unknown", "unavailable"),
+])
+def test_dialogue_failures_are_distinct_and_do_not_pollute_history(agent, monkeypatch, failure, reason):
+    async def invalid(**kwargs):
+        if failure == "timeout":
+            raise asyncio.TimeoutError()
+        if failure == "unknown":
+            raise RuntimeError("private provider details")
+        return ("[BZ-FAKE-001]" if failure == "bad-citation" else ""), TokenUsage(model="stub")
+    monkeypatch.setattr(agent.llm, "chat", invalid)
+    response = turn(agent, "请帮我写一个科幻故事")
+    assert response.chat_fallback == reason and not response.has_local_answer
+    assert "重试" in response.reply and "private" not in response.model_dump_json()
+    assert not agent.state_store.get_or_create("offline-case").history

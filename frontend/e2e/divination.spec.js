@@ -11,7 +11,7 @@ test.beforeEach(async ({page}) => {
 });
 
 for (const local of [true, false]) {
-  test('three-card draw to chat ' + (local ? 'on device' : 'with service'), async ({page}) => {
+  test('three-card draw to reading ' + (local ? 'on device' : 'with service'), async ({page}) => {
     if (local) await page.addInitScript(() => localStorage.setItem('suanmin_device_only', '1'));
     const requests = [];
     page.on('request', r => { if (r.url().includes('/api/chat/')) requests.push(r.url()); });
@@ -64,9 +64,7 @@ test('a timeout after drawing keeps the same lot and question on screen', async 
   await page.locator('.oracle-input').fill('下周的面试怎么准备');
   await button(page,'直接抽签').click();
   const source = (await page.locator('.oc-source').innerText()).replace('——','').trim();
-  await page.route('**/api/chat/stream', route => route.fulfill({
-    contentType:'text/event-stream', body:'data: {"type":"turn_complete","response":{"timed_out":true}}\n\n',
-  }));
+  await page.route('**/api/chat/reading', route => route.abort('timedout'));
   await button(page,'解读这支签').click();
   await expect(answer(page)).toContainText('本机解读');
   await expect(answer(page)).toContainText('岗位');

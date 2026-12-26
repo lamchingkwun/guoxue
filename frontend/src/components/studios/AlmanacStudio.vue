@@ -196,13 +196,18 @@ async function changeReminder(action) {
 }
 
 function askAiAlmanac() {
-  const withChart = hasChart.value && useSessionBazi.value ? '结合刚才的命盘，' : '';
-  const timeStr = targetTime.value ? ` ${targetTime.value}` : '';
-  const mh = !store.deviceMode && wantCastMeihua.value && targetTime.value ? '，并结合梅花易数起卦' : '';
-  emit(
-    'open-chat',
-    `${withChart}${targetDate.value}${timeStr} 安排「${activity.value}」有什么黄历讲究与避冲建议${mh}？请引用相关典籍出处说明。`,
-  );
+  const a=result.value?.almanac;
+  if(!a) return;
+  const facts=[a.solar+' · '+a.zhixing+'日 · '+a.tianshen.name+' · 冲'+a.chong.desc+' 煞'+a.chong.sha,
+    '宜 '+a.yi.join('、')+'，忌 '+a.ji.join('、'), result.value.assessment.verdict];
+  const assessment=result.value.assessment;
+  const hits=[...(assessment.matched_yi||[]),...(assessment.matched_ji||[])];
+  if(activity.value) facts.push(hits.length ? '与'+activity.value+'相关的条目有'+hits.join('、') : '宜忌中未直接匹配「'+activity.value+'」。');
+  for(const row of [...(assessment.conflicts||[]),...(assessment.vetoes||[])].slice(0,6)) {
+    if(row.detail) facts.push(row.detail);
+  }
+  if(a.cast?.ben_gua) facts.push('本卦'+a.cast.ben_gua.name);
+  emit('open-chat',a.solar+' 安排「'+activity.value+'」有哪些黄历讲究？',{title:a.solar+' · 择日',facts,keyword:'建除十二神',system:'huangli_folklore'});
 }
 </script>
 

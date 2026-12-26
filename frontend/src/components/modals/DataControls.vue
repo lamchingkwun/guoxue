@@ -6,6 +6,11 @@ import { recoveryRecords, validateBackup } from '../../engine/records.js';
 import { decryptBackup, encryptBackup, newCode, syncRequest } from '../../engine/vault.js';
 import { getApiBase, isStaticPagesWithoutBackend, workspaceKey } from '../../utils/api.js';
 
+import { jobs, entries, notebookReady, restorePages, validatePages, wipePages } from '../../engine/notebook.js';
+async function backup() {
+  await notebookReady;
+  return {...await store.exportAppBackup(), notebook:validatePages(entries.value)};
+}
 const store = useAgentStore();
 const chosen = ref(null);
 const password = ref('');
@@ -30,8 +35,8 @@ async function run(action) {
   finally { pending.value = false; }
 }
 async function download(encrypted, snapshot) {
-  if (!encrypted && !confirm('明文备份包含生辰、对话、心情和报告。确认导出到当前设备？')) return;
-  const data = snapshot || await store.exportAppBackup();
+  if (!encrypted && !confirm('明文备份可能包含生辰、对话、心情、手记和报告。确认导出到当前设备？')) return;
+  const data = snapshot || await backup();
   const blob = encrypted ? await encryptBackup(data,password.value) : data;
   const url = URL.createObjectURL(new Blob([JSON.stringify(blob)],{type:'application/json'}));
   const a = document.createElement('a');
@@ -51,14 +56,17 @@ function actOnCached(action) {
   return action(snapshot);
 }
 async function restore(raw) {
-  const data = validateBackup(raw);
+  const {notebook:rawPages = [], ...data} = validateBackup(raw);
+  const notebook = validatePages(rawPages);
+  if (notebook.some(p => jobs.has(p.id))) throw new Error('请等待解读完成再恢复这份手记。');
   if (store.deviceMode && data.profiles.some(p=>p.use_true_solar_time || p.dst_adjust)) {
     throw new Error('备份含校时档案，请在完整服务模式导入以保留计算方式。');
   }
   const where = store.deviceMode ? '此浏览器' : '当前应用服务';
   if (!confirm('导入到' + where + '？共 ' + data.profiles.length + ' 份档案、' +
-    data.reports.length + ' 份报告和 ' + data.conversations.length + ' 个对话。相同编号的数据可能被覆盖。')) return;
+    data.reports.length + ' 份报告和 ' + data.conversations.length + ' 个对话。另有 ' + notebook.length + ' 条手记仅在本机恢复。相同编号的数据可能被覆盖。')) return;
   await store.importAppBackup(data);
+  await restorePages(notebook);
   return '已恢复，请到对应档案或对话查看。';
 }
 async function restoreCached(raw) {
@@ -82,7 +90,7 @@ async function remote(method) {
   const server = getApiBase() || location.origin;
   if (method === 'PUT') {
     if (!confirm('将加密快照保存到 ' + server + '？请单独保管同步码和口令。更新会替换上一个版本。')) return;
-    const encrypted = await encryptBackup(await store.exportAppBackup(),password.value);
+    const encrypted = await encryptBackup(await backup(),password.value);
     const result = await syncRequest(method,code.value,revision.value,encrypted);
     revision.value = result.version;
     return '已上传加密快照，版本 ' + result.version;
@@ -100,17 +108,18 @@ async function remote(method) {
   return '已删除远端加密快照。';
 }
 async function clearService() {
-  if (store.deviceMode || store.busy || !confirm('删除此浏览器在当前服务的档案、报告、对话、推演记录和心情，并撤销分享链接？操作不可撤销。独立同步快照、下载文件与其他存储模式须另行删除。')) return;
+  if (store.deviceMode || store.busy || !confirm('删除此浏览器在当前服务的档案、报告、对话、推演记录和心情，并撤销分享链接？操作不可撤销。本机手记、独立同步快照、下载文件与其他存储模式不受影响。')) return;
   const res = await fetch('/api/app/personal-records', { method: 'DELETE', headers: { 'X-Confirm-Erase':'personal-records' } });
   if (!res.ok) throw new Error('服务未完成清除，请稍后重试。');
-  for (const name of ['vault','chats','active_profile','natal_history','shares','divination_journal']) {
+  for (const name of ['vault','chats','active_profile','natal_history','shares']) {
     writeSetting(workspaceKey('suanmin_' + name + '_v1'), null);
   }
   history.replaceState(null,'',location.pathname + '#start');
   location.reload();
 }
-function clearLocal() {
+async function clearLocal() {
   if (!confirm('清除此浏览器所有模式的本地记录、直连配置与密钥？保留应用服务地址和访客标识，服务端记录仍可重新载入。')) return;
+  await wipePages(true);
   for (const storage of [localStorage, sessionStorage]) {
     for (const key of Object.keys(storage)) {
       if (key.startsWith('suanmin_') && !['suanmin_client_id_v1','suanmin_device_only','suanmin_api_base_v1'].includes(key)) storage.removeItem(key);
@@ -123,7 +132,7 @@ function clearLocal() {
 <template>
   <section class="data-panel">
     <h3>备份与隐私</h3>
-    <p>备份包含档案、对话、收藏、报告和心情。模型密钥、占卜日志与设备偏好不随备份导出。请单独保管口令，遗失后无法找回。</p>
+    <p>备份包含档案、对话、收藏、报告、心情和手记。模型密钥与设备偏好不随备份导出。请单独保管口令，遗失后无法找回。</p>
     <fieldset :disabled="pending">
       <label>备份口令 <input type="password" autocomplete="new-password" v-model="password" placeholder="至少 10 个字符" /></label>
       <div class="row">
@@ -154,7 +163,7 @@ function clearLocal() {
     <p v-if="metrics"><span v-for="(name,idx) in counters" :key="name">{{ labels[idx] }} {{ counts[name] || 0 }}　</span></p>
     <div class="row"><a href="./privacy/" target="_blank" rel="noopener">数据与隐私说明</a>
       <button v-if="!store.deviceMode" class="btn-outline" :disabled="pending || store.busy" @click="run(clearService)">删除当前服务中的个人记录</button>
-      <button class="btn-outline" :disabled="pending || store.busy" @click="clearLocal">清除浏览器中的记录</button>
+      <button class="btn-outline" :disabled="pending || store.busy" @click="run(clearLocal)">清除浏览器中的记录</button>
     </div>
   </section>
 </template>

@@ -6,7 +6,7 @@ import { ref, computed, watch } from 'vue';
 import { setSoundEnabled, playGuqinPluck } from '../utils/vfx/soundscape.js';
 import { loadSkipDailySeal, saveSkipDailySeal } from '../utils/psychology.js';
 import staticCitiesData from '../data/cities.json';
-import { boundaryCategory, boundaryFollowUp, isConversation, localDialogue, quickDialogue } from '../engine/dialogue.js';
+import { boundaryCategory, boundaryFollowUp, isConversation, localDialogue, meetingAdvice, messageBody, recentDialogue, quickDialogue } from '../engine/dialogue.js';
 import { adviceTopics, adviceAnswer, offlineAdvice } from '../engine/advice.js';
 import {
   calcLocalSolarTerm, calcLocalBaziQuick, calcLocalDailyFate,
@@ -227,7 +227,7 @@ export const useAgentStore = defineStore('agent', () => {
     cursorVfxEnabled.value = !cursorVfxEnabled.value;
     try {
       localStorage.setItem(STORAGE_KEY_CURSOR_VFX, cursorVfxEnabled.value ? '1' : '0');
-    } catch {
+    } catch (error) {
       /* ignore */
     }
   }
@@ -1090,7 +1090,7 @@ export const useAgentStore = defineStore('agent', () => {
   }
 
   async function sendMessage(text, reading = null) {
-    const cleaned = String(text || '').trim();
+    const cleaned = messageBody(String(text || '').trim());
     if (!cleaned || busy.value) return;
     activeView.value = 'chat';
 
@@ -1335,6 +1335,16 @@ export const useAgentStore = defineStore('agent', () => {
           msg.blocked = Boolean(data.blocked);
           msg.boundary = data.block_reason || null;
           msg.conversational = Boolean(data.conversational || data.blocked);
+          if (data.chat_fallback) {
+            msg.local = true;
+            msg.unanswered = !data.has_local_answer;
+            msg.retryable = data.chat_fallback !== 'offline';
+            if (data.has_local_answer) msg.error = ({
+              offline:'离线参考', timeout:'模型超时 · 离线参考', empty:'模型没有返回正文 · 离线参考',
+              unavailable:'模型暂不可用 · 离线参考', invalid:'模型回复未通过核对 · 离线参考',
+            })[data.chat_fallback];
+          }
+          if (data.timed_out) msg.retryable = true;
           msg.adviceTopics = data.advice_topics || [];
           msg.insufficientEvidence = Boolean(data.insufficient_evidence);
           msg.citations = data.citations || msg.citations;
@@ -1382,7 +1392,7 @@ export const useAgentStore = defineStore('agent', () => {
         if (done || completed || assistantMsg.value.failed) break;
       }
       if (!completed || assistantMsg.value.failed) throw new Error('Incomplete response');
-    } catch {
+    } catch (error) {
       const msg = assistantMsg.value;
       if (topics.length && !msg.interrupted && !msg.blocked && !msg.text) {
         msg.local = true;
@@ -1402,9 +1412,18 @@ export const useAgentStore = defineStore('agent', () => {
         msg.steps = [];
         chat.steps = createInitialSteps();
       } else if (!msg.interrupted) {
-        msg.failed = true;
-        msg.error = timeout ? '等待时间过长，已停止请求。' : '未收到完整回答，请检查连接后重试。';
-        if (!msg.text) msg.text = msg.error;
+        const status = Number(String(error?.message || '').match(/\((\d{3})\)/)?.[1]);
+        msg.error = timeout ? '等待时间过长，已停止请求。' : status === 429 ? '请求较多，请稍后重试。' :
+          status >= 500 ? '服务暂时不可用，请稍后重试。' : '未收到完整回答，请检查连接后重试。';
+        msg.retryable = Boolean(status === 429 || status >= 500 || timeout || !status);
+        const offline = !msg.text && meetingAdvice(cleaned, recentDialogue(history, cleaned));
+        msg.failed = !offline;
+        msg.unanswered = !offline;
+        if (offline) {
+          msg.text = offline;
+          msg.local = true;
+          msg.error = (timeout ? '等待超时' : '连接中断') + ' · 离线参考';
+        } else if (!msg.text) msg.text = msg.error;
         countEvent('failure');
       }
     } finally {

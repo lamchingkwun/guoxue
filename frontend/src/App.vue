@@ -3,6 +3,10 @@ import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, nextTi
 import { storeToRefs } from 'pinia';
 import { Motion, LayoutGroup } from 'motion-v';
 import { useAgentStore } from './stores/agent.js';
+import ReadingDrawer from './components/common/ReadingDrawer.vue';
+import { openReading } from './composables/useReading.js';
+import { profileQuestion } from './engine/dialogue.js';
+import { openedId } from './engine/notebook.js';
 import { renderMarkdown } from './composables/useMarkdown.js';
 import { charColor } from './utils/wuxing.js';
 import { getApiBase, setApiBase, isStaticPagesWithoutBackend } from './utils/api.js';
@@ -168,7 +172,7 @@ const allMentionableProfiles = computed(() => {
       tag: ap.relation_tag || '档案',
       birth_date: ap.birth_date || '',
       birth_time: ap.birth_time || '时辰未知',
-      gender: ap.gender === 'female' ? '女' : '男',
+      gender: ap.gender === 'female' ? '女' : ap.gender === 'male' ? '男' : '',
       birth_place: ap.birth_place || '',
       bazi_summary: ap.bazi_summary || '',
     });
@@ -377,7 +381,7 @@ const welcomePrompts = computed(() => {
     {title:nowYear+' 年流年',desc:'查看年干支和节气分界',action:prof?'send_with_profile':'prefill',
       text:'请解释 '+nowYear+' 年的干支和立春分界。'+(prof?'与我的日柱有什么关系？':'')},
     {title:'今日黄历',desc:'查宜忌、值神和时辰',action:'prefill',text:'请查 '+todayStr+' 的黄历，解释宜忌和建除。'},
-    {title:'塔罗三牌',desc:'选牌阵，查看每张牌的含义',action:'tarot'},
+    {title:'塔罗牌阵',desc:'选牌阵，查看每张牌的含义',action:'tarot'},
   ];
 });
 
@@ -500,10 +504,11 @@ function toggleSidebarOrMobile() {
   }
 }
 
-async function onStudioOpenChat(promptText, reading) {
-  activeView.value = 'chat';
-  await store.sendMessage(promptText, reading);
+function onStudioOpenChat(prompt, data = {}) {
+  return openReading(activeView.value, prompt, data);
 }
+
+watch(activeView, () => { openedId.value = ''; });
 
 async function onPromptCard(card) {
   if (card.action === 'tarot') {
@@ -551,8 +556,10 @@ async function onActivateProfileFromDrawer(profileId) {
 async function onSend() {
   const txt = draftInput.value.trim();
   if (!txt || busy.value) return;
-  let finalText = txt;
-  if (attachedMentions.value.length > 0) {
+  const {body, useProfile} = profileQuestion(txt, attachedMentions.value);
+  if (!body) return;
+  let finalText = body;
+  if (attachedMentions.value.length && useProfile) {
     const first = attachedMentions.value[0];
     if (first.source === 'app' && first.rawId) {
       await store.activateAppProfile(first.rawId).catch(() => {});
@@ -563,9 +570,9 @@ async function onSend() {
           `@${p.name}（${p.birth_date} ${p.birth_time}，${p.gender}${p.birth_place ? `，${p.birth_place}` : ''}${p.bazi_summary ? `，四柱 ${p.bazi_summary}` : ''}）`,
       )
       .join('；');
-    finalText = `【引用命盘档案：${metaLines}】\n${txt}`;
-    attachedMentions.value = [];
+    finalText = `【引用命盘档案：${metaLines}】\n${body}`;
   }
+  attachedMentions.value = [];
   mentionOpen.value = false;
   draftInput.value = '';
   activeView.value = 'chat';
@@ -600,11 +607,6 @@ function onKeydown(e) {
     e.preventDefault();
     onSend();
   }
-}
-
-async function onTarotComplete({ text, reading }) {
-  activeView.value = 'chat';
-  await store.sendMessage(text, reading);
 }
 
 async function copyReply(msg) {
@@ -1245,11 +1247,9 @@ function onDrawerLinkClick(e) {
             <DivinationHubStudio
               v-else-if="activeView === 'divination'"
               key="divination"
-              @open-chat="onStudioOpenChat"
-              @tarot-complete="onTarotComplete"
             />
 
-            <KnowledgeStudio v-else-if="activeView === 'knowledge'" key="knowledge" />
+            <KnowledgeStudio v-else-if="activeView === 'knowledge'" key="knowledge" @open-chat="onStudioOpenChat" />
 
             <AdminDashboardStudio
               v-else-if="activeView === 'admin'"
@@ -1548,7 +1548,7 @@ function onDrawerLinkClick(e) {
                           </svg>
                           <span>{{ msg.bookmarked ? '已收藏' : '收藏' }}</span>
                         </button>
-                        <button v-if="(msg.failed || msg.interrupted) && messages[mIdx-1]?.role === 'user'" class="ghost-action" :disabled="busy" @click="store.sendMessage(messages[mIdx-1].text)">重试</button>
+                        <button v-if="(msg.failed || msg.interrupted || msg.retryable) && messages[mIdx-1]?.role === 'user'" class="ghost-action" :disabled="busy" @click="store.sendMessage(messages[mIdx-1].text)">重试</button>
                         <span role="status" v-if="msg.error && msg.error !== msg.text">{{ msg.error }}</span>
                         <span v-if="msg.interrupted" class="interrupted-tag">已手动停止</span>
                       </div>
@@ -1712,6 +1712,7 @@ function onDrawerLinkClick(e) {
     />
 
     <!-- Extracted Modular Settings Modal (Includes Direct Browser BYOK / Local Ollama AI!) -->
+    <ReadingDrawer />
     <SettingsModal v-if="showSettingsModal"
       :open="showSettingsModal"
       :persona-options="PERSONA_OPTIONS"

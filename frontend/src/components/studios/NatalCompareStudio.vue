@@ -1,4 +1,6 @@
 <script setup>
+import { chartFacts } from '../../engine/chartComparison.js';
+import HourRange from './HourRange.vue';
 import { workspaceKey } from '../../utils/api.js';
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, onActivated } from 'vue';
 import { storeToRefs } from 'pinia';
@@ -584,16 +586,17 @@ function openPanoramicReport() {
   });
 }
 
+const topic=ref('事业');
+const inquiry=ref('');
+const deep=ref(false);
+const topics={'事业':'官禄宫','关系':'夫妻宫','财务':'财帛宫','性格':'命宫'};
+const axes=computed(()=>chartFacts(result.value||{},topics[topic.value]));
 function askAiDeepReading() {
-  const calStr = calendar.value === 'lunar' ? `农历${isLeapMonth.value ? '闰' : ''}` : '公历';
-  const timeStr = timeUnknown.value ? '时辰未知' : birthTime.value;
-  const gStr = !gender.value ? '性别未知' : gender.value === 'male' ? '男' : '女';
-  const placeStr = birthPlace.value.trim() ? `，${birthPlace.value.trim()}出生` : '';
-  const zwHint = result.value?.ziwei
-    ? `（紫微${result.value.ziwei.bureau}、命宫${result.value.ziwei.ming_summary}）`
-    : '';
-  const prompt = `${calStr} ${birthDate.value} ${timeStr}，${gStr}${placeStr}${zwHint}。请结合刚排出的八字、紫微与占星本命盘，援引典籍出处用通俗易懂的话深度解读性格与事业主题，并说明不同体系的视角互补。`;
-  emit('open-chat', store.deviceMode ? '日主与五行的关系是什么？' : prompt);
+  const facts=store.deviceMode ? axes.value.slice(0,1) : axes.value;
+  const question=inquiry.value.trim() || '从'+topic.value+'看，哪些倾向值得留意？';
+  emit('open-chat',question,{title:(store.deviceMode?'四柱':'三盘参照')+' · '+topic.value,
+    facts,keyword:store.deviceMode?'日主':'十神',deep:deep.value && !store.deviceMode && facts.every(f=>!f.includes('未排')),
+    task:'只用已排出的部分讨论同一问题。分别说明各体系依据，再写共同倾向、分歧与实际建议。未排的体系不要推断，不能给出概率。'});
 }
 </script>
 
@@ -687,6 +690,7 @@ function askAiDeepReading() {
         </div>
       </div>
 
+      <HourRange :input="{birth_date:birthDate,calendar,is_leap_month:isLeapMonth,late_zi_mode:lateZiNextDay?'next_day':'same_day',use_true_solar_time:useTrueSolarTime,dst_adjust:dstAdjust}"/>
       <!-- Collapsible Advanced Settings -->
       <div class="adv-wrap" v-if="!store.deviceMode || useTrueSolarTime || dstAdjust">
         <button type="button" class="adv-toggle" @click="showAdvanced = !showAdvanced">
@@ -753,9 +757,22 @@ function askAiDeepReading() {
 
     <!-- Results Stack -->
     <div v-if="result" ref="resultStackEl" class="result-stack">
+      <section class="compare" aria-label="同题对照">
+        <div class="scope"><h3>{{store.deviceMode?'四柱解读':'三盘参照'}}</h3>
+          <button v-for="(_,t) in topics" type="button" :key="t" :aria-pressed="topic===t" @click="topic=t">{{t}}</button>
+        </div>
+        <div class="axes"><p v-for="(f,i) in axes" :key="i" v-show="!store.deviceMode || i===0">
+          <b>{{['八字','紫微斗数','西洋占星'][i]}}</b>{{f}}</p>
+        </div>
+        <form class="scope" @submit.prevent="askAiDeepReading">
+          <input class="ctrl-input" aria-label="对照问题" v-model="inquiry" maxlength="400" :placeholder="'从'+topic+'看，哪些倾向值得留意？'"/>
+          <button class="btn-solid" :disabled="loading || recalibrating">{{store.deviceMode?'解读四柱':'对照解读'}}</button>
+        </form>
+        <label v-if="!store.deviceMode && axes.every(f=>!f.includes('未排'))"><input v-model="deep" type="checkbox"/> 分盘独立解读后再综合，最多 8 次模型调用（含纠错）</label>
+      </section>
       <!-- Action Strip -->
       <div class="result-toolbar">
-        <button class="btn-solid" @click="askAiDeepReading">查阅典籍</button>
+
         <button class="btn-outline" @click="openPanoramicReport">生成报告</button>
         <button class="btn-outline" @click="emit('open-fortune')">继续推演大运与行运</button>
         <button class="btn-outline" :disabled="savingPerm" @click="saveToPermanentProfile">
@@ -2211,4 +2228,19 @@ function askAiDeepReading() {
 .srs-del:hover {
   color: var(--cinnabar-600);
 }
+.compare{background:var(--bg-surface);border-block:1px solid var(--border-strong);padding:20px;color:var(--ink-700)}
+.compare label{display:block;font-size:13px;margin-top:12px;line-height:1.8}
+.scope,.axes{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.scope h3{margin:0 auto 0 0;font:600 21px var(--font-serif)}
+.scope input{flex:1;min-width:min(220px,100%);padding:11px 14px;background:var(--bg-canvas);color:var(--ink-900);font-size:16px;border:1px solid var(--border-strong);border-radius:10px}
+.compare>label{display:flex;align-items:baseline;gap:6px;margin-top:12px;line-height:1.6;color:var(--ink-500);font-size:13px}
+.compare>label input{accent-color:var(--jade-700)}
+.compare .btn-solid{background:var(--selected-bg);color:var(--selected-ink);border-radius:10px;padding:11px 18px;min-height:44px;cursor:pointer;border:none}
+@media(max-width:540px){.compare{padding:15px}.scope h3{flex-basis:100%}.scope button[aria-pressed]{flex:1}.scope .btn-solid{width:100%}}
+.scope button[aria-pressed]{padding:8px 10px;border:0;background:none;color:inherit;cursor:pointer;border-bottom:2px solid transparent}
+.scope button[aria-pressed=true]{color:var(--jade-700);border-color:currentColor;font-weight:bold}
+.axes{align-items:stretch;margin:20px 0;gap:18px}
+.axes p{margin:0;flex:1 1 175px;border-left:2px solid var(--wx-wood-fg);line-height:1.8;padding-left:14px;font-size:14px}
+.axes p:nth-child(2){border-color:var(--wx-earth-fg)}.axes p:last-child{border-color:var(--wx-water-fg)}
+.axes b{display:block;color:var(--ink-900);font-family:var(--font-serif);font-size:17px}
 </style>

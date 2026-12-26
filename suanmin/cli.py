@@ -8,7 +8,7 @@ import sys
 from importlib.util import find_spec
 from pathlib import Path
 
-from . import KnowledgeBase, almanac, bazi, search, ziwei
+from . import KnowledgeBase, almanac, bazi, liuyao, search, ziwei
 
 
 def doctor(kb: Path | None = None) -> dict:
@@ -17,6 +17,7 @@ def doctor(kb: Path | None = None) -> dict:
     checks = {
         "bazi": bazi("2000-01-01", "12:00")["bazi"]["day"] == "戊午",
         "ziwei": len(ziwei("2000-01-01", "12:00")["palaces"]) == 12,
+        "liuyao": liuyao([6, 7, 7, 7, 7, 7], "甲子")["changed"] == "乾为天",
         "almanac": len(almanac("2000-01-01")["times"]) == 13,
     }
     return {
@@ -41,6 +42,10 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument("--leap", action="store_true", help="Lunar leap month")
             command.add_argument("--late-zi", choices=["same_day", "next_day"], default="same_day")
         command.set_defaults(run=target)
+    cast = commands.add_parser("liuyao", help=liuyao.__doc__)
+    cast.add_argument("values", nargs=6, type=int, metavar="LINE", help="6–9, bottom line first")
+    cast.add_argument("--day", required=True, help="Day stem and branch, e.g. 甲子")
+    cast.set_defaults(run=liuyao)
     lookup = commands.add_parser("search", help="Look up citations by keyword or chunk ID")
     lookup.add_argument("query")
     lookup.add_argument("--limit", type=int, default=5)

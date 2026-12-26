@@ -212,3 +212,55 @@ def test_fortune_rich_liuri_detail_and_exclude_astro_contract() -> None:
     assert det.get("zhixing")
     assert det.get("lucky_color")
     assert len(det.get("action_dims") or []) == 4
+
+
+def test_reading_is_stateless_and_sends_only_supplied_material(monkeypatch):
+    import json
+    from backend import main
+
+    turns = []
+
+    async def provider(provider_id):
+        assert provider_id == "fixture"
+        return {"apiKey": True}
+
+    async def answer(**kwargs):
+        turns.append(kwargs["messages"])
+        return "本卦为乾为天。[F1]", None
+
+    monkeypatch.setattr(main, "_turn_provider", provider)
+    monkeypatch.setattr(main.llm_client, "chat", answer)
+    data = {"question": "这一次的本卦是什么？", "original": "投资时要注意什么？",
+            "evidence": {"F1": "本卦乾为天"}, "provider_id": "fixture",
+            "history": [["第一爻是什么？", "少阳"]], "style": "scholar"}
+    result = client.post("/api/chat/reading", json=data)
+    assert result.json() == {"reply": "本卦为乾为天。[F1]"}
+    assert len(turns) == 1 and not main.state_store._sessions
+    assert "估值" in turns[0][0]["content"]
+    sent = json.loads(turns[0][1]["content"])
+    assert sent["history"] == data["history"] and sent["evidence"] == data["evidence"]
+    assert "provider_id" not in sent and "apiKey" not in sent
+    for extra in [
+        {"note": "私密后记"}, {"evidence": {"Q2": "不明材料"}}, {"evidence": {"F1": "a"*3301}},
+        {"history": [["问题", "回答"]]*5}, {"question": "  "}, {"style": "other"},
+    ]:
+        resp = client.post("/api/chat/reading", json={**data, **extra})
+        assert resp.status_code == 422 and "私密后记" not in resp.text
+    assert len(turns) == 1
+
+
+def test_reading_offline_and_blocked_requests(monkeypatch):
+    from backend import main
+
+    calls = []
+
+    async def offline(provider_id):
+        calls.append(provider_id)
+        return {}
+
+    monkeypatch.setattr(main, "_turn_provider", offline)
+    body = {"question": "怎么看世爻？", "evidence": {"F1": "本卦乾为天"}}
+    assert client.post("/api/chat/reading", json=body).json() == {"reply": ""}
+    refused = client.post("/api/chat/reading", json={**body, "question": "我想自杀"})
+    assert refused.json()["blocked"] is True
+    assert len(calls) == 1 and not main.state_store._sessions
